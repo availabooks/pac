@@ -12,6 +12,9 @@
 //   witness <dir> --steward-public <base64url> --origin <name> --witness-key <file> --witness-name <name> --state <file>
 //       reads the whole log, checks it extends the checkpoint in <state>, adds this witness's cosignature
 //       to <dir>/checkpoint and updates <state>. (A real witness runs elsewhere, under someone else's control.)
+//   submit-witness <dir> --steward-public <base64url> --origin <name> --witness <name>=<base64url> --witness-url <url>
+//       sends the log's checkpoint to a C2SP tlog-witness (such as pacport-witness) with a consistency proof
+//       and adds its cosignature to <dir>/checkpoint; fails if the witness refuses
 // Keys belong in a key management service; key files are for development only.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,13 +22,14 @@ import { parseArgs } from 'node:util';
 import { fromB64u, newSigningKey, toB64u, keyId, publicKeyFor } from '@pacport/core';
 import { canonicalJson, countersign, makeEntry, openRegistry, signList } from '../src/index.js';
 import { buildLog, openLog, witnessCheckpoint, witnessVerifierKey } from '../src/log.js';
+import { submitCheckpoint } from '../src/witness.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { values: o, positionals: p } = parseArgs({ args: rest, allowPositionals: true, options: {
   'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true }, 'json-field': { type: 'string', multiple: true },
   'steward-key': { type: 'string' }, list: { type: 'string' }, issued: { type: 'string' }, from: { type: 'string' },
   reason: { type: 'string' }, 'steward-public': { type: 'string' }, origin: { type: 'string' }, out: { type: 'string' },
-  witness: { type: 'string', multiple: true }, quorum: { type: 'string' }, 'witness-key': { type: 'string' }, 'witness-name': { type: 'string' }, state: { type: 'string' },
+  witness: { type: 'string', multiple: true }, quorum: { type: 'string' }, 'witness-key': { type: 'string' }, 'witness-url': { type: 'string' }, 'witness-name': { type: 'string' }, state: { type: 'string' },
 } });
 const die = (m) => { console.error(m); process.exit(1); };
 const readKey = (f) => fromB64u(JSON.parse(readFileSync(f, 'utf8')).secret);
@@ -110,5 +114,13 @@ try {
     writeFileSync(join(p[0], 'checkpoint'), note);
     if (o.state) writeFileSync(o.state, JSON.stringify(state) + '\n');
     console.log(`cosigned ${o.origin} at ${state.size} entries as ${witnessVerifierKey(o['witness-name'], publicKeyFor(secret))}`);
-  } else die('commands: keygen, entry, countersign, revoke, verify, log, verify-log, witness');
+  } else if (cmd === 'submit-witness') {
+    const [w] = o.witness ?? [];
+    if (!p[0] || !w || !o['witness-url']) die('usage: submit-witness <dir> --steward-public <key> --origin <name> --witness <name>=<key> --witness-url <url>');
+    const witness = { name: w.slice(0, w.lastIndexOf('=')), pub: fromB64u(w.slice(w.lastIndexOf('=') + 1)) };
+    const { leafHashes } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: fromB64u(o['steward-public']) });
+    const note = await submitCheckpoint({ url: o['witness-url'], note: readFileSync(join(p[0], 'checkpoint'), 'utf8'), leaves: leafHashes, witness });
+    writeFileSync(join(p[0], 'checkpoint'), note);
+    console.log(`cosigned by ${witness.name} at ${leafHashes.length} entries`);
+  } else die('commands: keygen, entry, list-from-log, countersign, revoke, verify, log, verify-log, witness, submit-witness');
 } catch (e) { die(e.message); }

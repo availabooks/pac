@@ -42,6 +42,55 @@ export function treeHash(leaves, lo = 0, hi = leaves.length) {
   return nodeHash(treeHash(leaves, lo, lo + k), treeHash(leaves, lo + k, hi));
 }
 
+const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * RFC 9162 (2.1.4.1) consistency proof that the tree of the first m leaves is a prefix of the tree of the
+ * first n. Empty when m is 0 or m equals n.
+ * @param {Uint8Array[]} leaves leaf hashes @param {number} m @param {number} [n]
+ */
+export function consistencyProof(leaves, m, n = leaves.length) {
+  if (!(Number.isSafeInteger(m) && Number.isSafeInteger(n) && m >= 0 && m <= n && n <= leaves.length)) throw new PacError('invalid_proof', 'sizes');
+  if (m === 0 || m === n) return [];
+  const sub = (m, lo, hi, whole) => {
+    const n = hi - lo;
+    if (m === n) return whole ? [] : [treeHash(leaves, lo, hi)];
+    let k = 1;
+    while (k * 2 < n) k *= 2;
+    return m <= k ? [...sub(m, lo, lo + k, whole), treeHash(leaves, lo + k, hi)] : [...sub(m - k, lo + k, hi, false), treeHash(leaves, lo, lo + k)];
+  };
+  return sub(m, 0, n, true);
+}
+
+/**
+ * RFC 9162 (2.1.4.2) check of a consistency proof between a tree of size m with root oldRoot and a tree
+ * of size n with root newRoot. Every tree is consistent with the empty tree, with an empty proof.
+ * @param {number} m @param {number} n @param {Uint8Array} oldRoot @param {Uint8Array} newRoot @param {Uint8Array[]} proof
+ */
+export function verifyConsistency(m, n, oldRoot, newRoot, proof) {
+  if (!(m >= 0 && m <= n)) return false;
+  if (m === 0) return proof.length === 0;
+  if (m === n) return proof.length === 0 && eq(oldRoot, newRoot);
+  if (proof.length === 0) return false;
+  const path = (m & (m - 1)) === 0 ? [oldRoot, ...proof] : proof;
+  // Sizes stay below 2^53, so the shifts are done with division to stay exact beyond 32 bits.
+  let fn = m - 1, sn = n - 1;
+  const half = (x) => Math.floor(x / 2);
+  const odd = (x) => x % 2 === 1;
+  while (odd(fn)) { fn = half(fn); sn = half(sn); }
+  let fr = path[0], sr = path[0];
+  for (const c of path.slice(1)) {
+    if (sn === 0) return false;
+    if (odd(fn) || fn === sn) {
+      fr = nodeHash(c, fr);
+      sr = nodeHash(c, sr);
+      if (!odd(fn)) while (!odd(fn) && fn !== 0) { fn = half(fn); sn = half(sn); }
+    } else sr = nodeHash(sr, c);
+    fn = half(fn); sn = half(sn);
+  }
+  return sn === 0 && eq(fr, oldRoot) && eq(sr, newRoot);
+}
+
 /** C2SP tlog-tiles index path: 1234067 -> x001/x234/067. */
 export function tileIndexPath(n) {
   const groups = [];
@@ -249,5 +298,5 @@ export async function openLog(o) {
     throw new PacError('invalid_log', 'not an extension of the last checkpoint accepted');
   const signed = leaves.map((l) => JSON.parse(fromUtf8(l)));
   const view = await openEntries(signed, o.stewardPub, `log:${cp.size}`);
-  return { view, checkpoint: { size: cp.size, root: b64(cp.root) }, cosigned };
+  return { view, checkpoint: { size: cp.size, root: b64(cp.root) }, cosigned, leafHashes: hashes };
 }

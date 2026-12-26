@@ -8,6 +8,7 @@ services:
     user: root
     environment:
       REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
+      EXTERNAL_WITNESSES: ${EXTERNAL_WITNESSES:-}
     volumes:
       - ./out:/out
       - ./in:/in:ro

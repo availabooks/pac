@@ -7,10 +7,12 @@
   "exports": {
     ".": "./src/index.js",
     "./log": "./src/log.js",
-    "./remote": "./src/remote.js"
+    "./remote": "./src/remote.js",
+    "./witness": "./src/witness.js"
   },
   "bin": {
-    "pacport-registry": "./bin/pacport-registry.js"
+    "pacport-registry": "./bin/pacport-registry.js",
+    "pacport-witness": "./bin/pacport-witness.js"
   },
   "dependencies": {
     "@pacport/core": "0.1.0",

@@ -53,6 +53,18 @@ WITNESS_NAME=witness.pacport-test
 node $R witness /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" \
   --witness-key $K/witness.json --witness-name $WITNESS_NAME --state $K/witness-state.json
 WITNESSES="$WITNESS_NAME=$(node -p "JSON.parse(require('fs').readFileSync('$K/witness.json', 'utf8')).public")"
+# Witnesses on other machines (EXTERNAL_WITNESSES: name=key@url,...), each a C2SP tlog-witness such as
+# pacport-witness. Each must cosign, or the deploy stops here and nothing new is published. When there are
+# any, only they are published as the witnesses readers require: the test witness above is the steward's own.
+if [ -n "${EXTERNAL_WITNESSES:-}" ]; then
+  WITNESSES=
+  for w in $(echo "$EXTERNAL_WITNESSES" | tr ',' ' '); do
+    node $R submit-witness /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" --witness="${w%%@*}" --witness-url="${w#*@}"
+    WITNESSES="${WITNESSES:+$WITNESSES,}${w%%@*}"
+  done
+fi
 echo "$WITNESSES" > /out/registry/witnesses.txt
-node $R verify-log /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" --witness="$WITNESSES"
+set --
+for w in $(echo "$WITNESSES" | tr ',' ' '); do set -- "$@" --witness="$w"; done
+node $R verify-log /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" "$@"
 chmod -R a+rX /out/registry

@@ -1,0 +1,23 @@
+# pacport-witness: a C2SP tlog-witness for the PAC registry log. Settings in /etc/pacport-witness.env
+# (deploy/witness/install.sh writes them); its key and its record of the last checkpoints it cosigned are
+# in /var/lib/pacport-witness.
+[Unit]
+Description=PacPort registry witness (C2SP tlog-witness)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pacport-witness
+EnvironmentFile=/etc/pacport-witness.env
+# $$ keeps systemd from substituting the variables itself; the shell reads them from the environment.
+ExecStart=/bin/sh -c 'set --; for l in $$WITNESS_LOGS; do set -- "$$@" --log "$$l"; done; exec /usr/bin/node /opt/pacport-witness/pac/packages/registry/bin/pacport-witness.js --key /var/lib/pacport-witness/key.json --state /var/lib/pacport-witness/state.json --name "$$WITNESS_NAME" --listen "$$WITNESS_LISTEN" "$$@"'
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/pacport-witness
+
+[Install]
+WantedBy=multi-user.target
