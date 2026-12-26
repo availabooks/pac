@@ -29,7 +29,10 @@ new key as replacing its old one. A scoring package's entry ID has no key in it,
 changes, the packages in `examples/scoring` need new versions.
 
 The steward host keeps only the steward's key and the test witness's (`out/keys`). A real witness is
-run by someone else.
+run by someone else, on its own machine: install it there with `deploy/witness/install.sh` (it makes its own
+key and prints its name and key), then list it in the steward's `.env` as `EXTERNAL_WITNESSES=name=key@url`.
+The steward's job then sends every checkpoint to it and stops if it refuses, and readers require its
+cosignature instead of the test witness's.
 
 ## Setting up
 
