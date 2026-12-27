@@ -56,6 +56,10 @@ export function createScorerApp(o) {
         // The score goes to the frame only (spec: Scoring flow, step 6).
         return json({ status: 'received', score: out.result.score, max_score: out.result.max_score, item_results: out.result.item_results });
       }
+      if (url.pathname === '/pac/v1/statistics' && req.method === 'POST') {
+        try { return json(await o.scorer.statistics(await body(req))); }
+        catch (e) { if (e.status) throw e; return err(e instanceof PacError ? e.code : 'invalid_request', 403); }
+      }
       if (url.pathname === '/pac/v1/usage' && req.method === 'GET') {
         if (!o.usageToken || req.headers.get('authorization') !== `Bearer ${o.usageToken}`) return err('forbidden', 403);
         return json({ scorer_id: o.scorer.scorerId, usage: o.scorer.usageReport() });

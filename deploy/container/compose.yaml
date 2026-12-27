@@ -97,8 +97,10 @@ services:
       REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       STEWARD_KEY_FILE: /registry/steward-public.txt
       REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
+      COUNTERS_FILE: /data/scorer-counters.json
       PORT: "8791"
     volumes:
+      - university-scorer-data:/data
       - ./university/keys/university-scorer.json:/keys/university-scorer.json:ro
       - ./university/scoring:/scoring:ro
       - ./university/registry:/registry:ro
@@ -123,6 +125,7 @@ services:
     entrypoint: ["sh", "/app/deploy/container/build-static.sh"]
 
 volumes:
+  university-scorer-data:
   connector-data:
   operator-data:
 # Site-specific settings (for example extra_hosts so containers reach the LMS through the host's

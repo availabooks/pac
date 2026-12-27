@@ -34,8 +34,10 @@ services:
       STEWARD_KEY_FILE: /registry/steward-public.txt
       REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
       USAGE_TOKEN: ${SCORER_USAGE_TOKEN:-}
+      COUNTERS_FILE: /data/scorer-counters.json
       PORT: "8790"
     volumes:
+      - ./data:/data
       - ./keys/scorer.json:/keys/scorer.json:ro
       - ./scoring:/scoring:ro
       - ./registry:/registry:ro

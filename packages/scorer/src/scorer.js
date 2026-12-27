@@ -7,19 +7,26 @@
  *   4. returns it to the operator that issued the authorization, or, for a university-hosted scorer, to its
  *      own university's connector (never to the operator).
  * It learns no identity, no lookup ID and nothing that links two assessments. Nothing here keeps
- * answers or scores; usage is counted per package and month only.
+ * answers or scores. It counts, per package and month only, how many results it scored (usage, for
+ * billing) and item statistics (how often each item was answered and answered correctly, how often each
+ * choice was picked, how many results had each score). A vendor gets its packages' statistics for a month
+ * only after the month has ended and only when it has at least MIN_RESULTS results (spec: Usage and statistics).
  */
-import { decodeAuthorization, fromB64u, keyId, publicKeyFor, sealRecord, verifyAuthorization, PacError } from '@pacport/core';
+import { decodeAuthorization, fromB64u, keyId, publicKeyFor, sealRecord, signCanonical, verifyAuthorization, verifyCanonical, PacError } from '@pacport/core';
 import { runIsolated } from './runner.js';
 
 const MAX_TEXT = 40;
+export const MIN_RESULTS = 20;
+const REQUEST_SECONDS = 300;
 
 /**
  * @param {{ scorerId: string, secret: Uint8Array, registry: () => Promise<any>,
  *   packages: Map<string, any>, fetch?: typeof fetch, now?: () => number, connectorUrl?: string,
- *   run?: (pkg: any, input: { answers: any[], items: any[] }) => Promise<any> }} o
+ *   run?: (pkg: any, input: { answers: any[], items: any[] }) => Promise<any>,
+ *   counters?: { load: () => any, save: (counters: any) => void } }} o
  *   packages: package ID -> an opened package (openPackage). run defaults to runIsolated.
  *   connectorUrl: for a scorer registered with kind "university", its university's connector.
+ *   counters: where the usage counts and item statistics are kept between restarts (aggregates only).
  */
 export async function createScorer(o) {
   const scorerKeyId = await keyId(publicKeyFor(o.secret));
@@ -28,7 +35,31 @@ export async function createScorer(o) {
   const today = () => new Date(nowMs()).toISOString().slice(0, 10);
   const run = o.run ?? ((pkg, input) => runIsolated(pkg.moduleBytes, input, pkg.data, pkg.manifest.limits));
   const used = new Map(); // jti -> exp (seconds)
-  const usage = new Map(); // `${package}|${YYYY-MM}` -> count
+  // Aggregates only, keyed `${package}|${YYYY-MM}`: usage counts, and item statistics with the package's vendor.
+  const saved = o.counters?.load() ?? {};
+  const usage = new Map(Object.entries(saved.usage ?? {}));
+  const stats = new Map(Object.entries(saved.stats ?? {}));
+  function count(pkg, answers, result) {
+    const k = `${pkg.id}|${today().slice(0, 7)}`;
+    usage.set(k, (usage.get(k) ?? 0) + 1);
+    const s = stats.get(k) ?? { vendor_id: pkg.manifest.vendor_id, results: 0, max_score: result.max_score, scores: {}, items: {} };
+    s.results++;
+    s.max_score = result.max_score;
+    s.scores[String(result.score)] = (s.scores[String(result.score)] ?? 0) + 1;
+    const correct = new Set((result.item_results ?? []).filter((r) => r.correct === true).map((r) => r.id));
+    for (const it of pkg.items) {
+      const t = (s.items[it.id] ??= { answered: 0, correct: 0, ...(it.choices ? { choices: it.choices.map(() => 0) } : {}) });
+      const a = answers.find((x) => x.id === it.id);
+      if (a) {
+        t.answered++;
+        if (t.choices) for (const c of Array.isArray(a.value) ? a.value : [a.value]) if (Number.isInteger(c) && c < t.choices.length) t.choices[c]++;
+      }
+      if (correct.has(it.id)) t.correct++;
+    }
+    stats.set(k, s);
+    try { o.counters?.save({ usage: Object.fromEntries(usage), stats: Object.fromEntries(stats) }); }
+    catch (err) { console.error('counters not saved:', err.message); }
+  }
 
   function sweep() {
     const t = nowMs() / 1000;
@@ -92,8 +123,7 @@ export async function createScorer(o) {
       ? { ...common, type: 'check_result', check_id: m.assessment_id, book: m.book, chapter: m.chapter }
       : { ...common, type: 'assessment_result', assessment_id: m.assessment_id };
     const { ciphertext, signature } = sealRecord(plaintext, fromB64u(claims.assess_pub), o.secret);
-    const month = today().slice(0, 7);
-    usage.set(`${pkg.id}|${month}`, (usage.get(`${pkg.id}|${month}`) ?? 0) + 1);
+    count(pkg, answers, result);
     return { sealed: { handle: claims.handle, assessment_id: claims.assessment_id, ciphertext, signature, scorer_key_id: scorerKeyId }, result };
   }
 
@@ -134,5 +164,31 @@ export async function createScorer(o) {
   /** Usage counts for vendors' billing: { package, month, count }, nothing per student or result. */
   const usageReport = () => [...usage].map(([k, count]) => ({ package: k.split('|')[0], month: k.split('|')[1], count }));
 
-  return { scorerId: o.scorerId, scorerKeyId, verify, score, returnResult, parentOrigins, release, usageReport };
+  /**
+   * A vendor's request for one package's item statistics, signed with its registered vendor key:
+   * { request: { type: 'pac-statistics-request/1', scorer_id, vendor_id, package, at }, key_id, signature }.
+   * Answers with the statistics of each ended month that has at least MIN_RESULTS results, signed by this scorer.
+   */
+  async function statistics(body) {
+    const q = body?.request;
+    if (q?.type !== 'pac-statistics-request/1' || typeof q.vendor_id !== 'string' || typeof q.package !== 'string') throw new PacError('invalid_request');
+    if (q.scorer_id !== o.scorerId) throw new PacError('invalid_request', 'another scorer');
+    const at = Date.parse(q.at);
+    if (!Number.isFinite(at) || Math.abs(at - nowMs()) > REQUEST_SECONDS * 1000) throw new PacError('invalid_request', 'time');
+    const reg = await o.registry();
+    const v = reg.validAt(String(body.key_id ?? ''), today());
+    if (!v.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== q.vendor_id) throw new PacError('unknown_key', 'vendor');
+    if (typeof body.signature !== 'string' || !verifyCanonical(q, body.signature, fromB64u(v.entry.public_key))) throw new PacError('bad_signature', 'request');
+    const thisMonth = today().slice(0, 7);
+    const months = [...stats].filter(([k, s]) => k.startsWith(`${q.package}|`) && s.vendor_id === q.vendor_id)
+      .map(([k, s]) => ({ month: k.split('|')[1], ...s }))
+      .filter((s) => s.month < thisMonth && s.results >= MIN_RESULTS)
+      .sort((a, b) => (a.month < b.month ? -1 : 1))
+      .map(({ vendor_id, ...s }) => s);
+    const report = { type: 'pac-statistics/1', scorer_id: o.scorerId, vendor_id: q.vendor_id, package: q.package, min_results: MIN_RESULTS,
+      issued: new Date(nowMs()).toISOString(), months };
+    return { report, key_id: scorerKeyId, signature: signCanonical(report, o.secret) };
+  }
+
+  return { scorerId: o.scorerId, scorerKeyId, verify, score, returnResult, parentOrigins, release, usageReport, statistics };
 }

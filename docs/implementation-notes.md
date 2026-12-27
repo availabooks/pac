@@ -176,6 +176,13 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **What is compared in a re-run.** The score, the maximum, and each item's ID and `correct` flag, in order.
 - **A re-run that fails to run** (a package that will not load, or a module error) is logged and the result is
   kept unmarked: a broken re-run is not evidence against the scorer.
+- **Item statistics.** The scorer keeps, per package and month, the number of results, the number with each
+  score, and per item how often it was answered, answered correctly and each choice picked (`COUNTERS_FILE`
+  keeps these and the usage counts across restarts; nothing per result is kept). A vendor asks with
+  `pacport-scorer statistics`, which signs the request with its vendor key; the scorer answers with every
+  ended month that has at least 20 results, signed with its scorer key. Monthly, closed periods are the choice
+  that stops a vendor from learning one student's answers by asking just before and just after that student's
+  result. Not yet: statistics on the Workers connector's re-runs, or for results the operator's feed holds.
 - **The steward job starts from the log.** It rebuilds its working list from the logged entries
   (`pacport-registry list-from-log`), adds the new ones, writes the log, and only then publishes the list, so a
   refused log (a logged entry changed) leaves both as they were and stops the deploy. Before this, a refused log
@@ -190,7 +197,7 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 ## Not done yet
 
 - Scorers, phases C and D: enclave scorers; outside services (host functions with recorded responses) and the
-  `long` item kind. Item statistics for vendors. Re-runs on the Workers connector (Workers cannot compile
+  `long` item kind. Re-runs on the Workers connector (Workers cannot compile
   WebAssembly sent at run time, so it would need the packages deployed with it).
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
 - A final read of the word lists (22 less familiar words remain in `nouns1`), and freezing word lists v1 and the schemas.

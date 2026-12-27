@@ -132,3 +132,56 @@ describe('scorer', async () => {
     expect((await app(new Request('https://scorer.test/pac/v1/usage'))).status).toBe(403);
   });
 });
+
+describe('item statistics', async () => {
+  const reg = await registry();
+  let now = Date.parse('2026-11-10T12:00:00Z');
+  let saved;
+  const make = () => createScorer({ scorerId: 's1', secret: scorerKey.secret, registry: async () => reg, packages: new Map([[pkg.id, pkg]]),
+    now: () => now, run: async (p, input) => runScore(p.module, input, p.data), counters: { load: () => saved && JSON.parse(saved), save: (c) => { saved = JSON.stringify(c); } } });
+  const scorer = await make();
+  const ask = async (s, over = {}, key = vendorKey) => {
+    const request = { type: 'pac-statistics-request/1', scorer_id: 's1', vendor_id: 'v1', package: pkg.id, at: new Date(now).toISOString(), ...over };
+    return s.statistics({ request, key_id: await core.keyId(key.pub), signature: core.signCanonical(request, key.secret) });
+  };
+  const take = async (answers) => {
+    const { jws } = await authz({ iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 3600 });
+    const { claims, pkg: p } = await scorer.verify(jws, { consume: true });
+    await scorer.score(claims, p, answers);
+  };
+
+  it('reports only ended months with at least 20 results, as aggregates', async () => {
+    for (let i = 0; i < 20; i++) await take(i < 15 ? [{ id: 'q1', value: 1 }, { id: 'q2', value: [0, 2] }] : [{ id: 'q1', value: 0 }]);
+    expect((await ask(scorer)).report.months).toEqual([]); // November has not ended yet
+    now = Date.parse('2026-12-05T12:00:00Z');
+    for (let i = 0; i < 19; i++) await take([{ id: 'q1', value: 1 }]);
+    now = Date.parse('2027-01-02T12:00:00Z');
+    const { report, key_id, signature } = await ask(scorer);
+    expect(core.verifyCanonical(report, signature, scorerKey.pub)).toBe(true);
+    expect(key_id).toBe(await core.keyId(scorerKey.pub));
+    expect(report.months.map((m) => m.month)).toEqual(['2026-11']); // December has 19
+    const nov = report.months[0];
+    expect(nov).toMatchObject({ results: 20, max_score: 4, scores: { 2: 15, 0: 5 } });
+    expect(nov.items.q1).toEqual({ answered: 20, correct: 15, choices: [5, 15, 0] });
+    expect(nov.items.q2).toEqual({ answered: 15, correct: 15, choices: [15, 0, 15] });
+    expect(nov.items.q4).toEqual({ answered: 0, correct: 0 });
+    expect(JSON.stringify(report)).not.toMatch(/tadpole|"value"|handle|lookup/);
+  });
+
+  it('keeps the counts across a restart', async () => {
+    const again = await make();
+    expect((await ask(again)).report.months[0].results).toBe(20);
+    expect(again.usageReport()).toContainEqual({ package: pkg.id, month: '2026-11', count: 20 });
+  });
+
+  it('answers only the package\'s vendor, signing a fresh request for this scorer', async () => {
+    await expect(ask(scorer, {}, rogue)).rejects.toThrow(/unknown_key/);
+    await expect(ask(scorer, { vendor_id: 'v2' })).rejects.toThrow(/unknown_key/);
+    await expect(ask(scorer, { scorer_id: 's2' })).rejects.toThrow(/another scorer/);
+    await expect(ask(scorer, { at: new Date(now - 600_000).toISOString() })).rejects.toThrow(/time/);
+    const request = { type: 'pac-statistics-request/1', scorer_id: 's1', vendor_id: 'v1', package: pkg.id, at: new Date(now).toISOString() };
+    await expect(scorer.statistics({ request: { ...request, package: 'x' }, key_id: await core.keyId(vendorKey.pub), signature: core.signCanonical(request, vendorKey.secret) })).rejects.toThrow(/bad_signature/);
+    const app = createScorerApp({ scorer, staticFiles: {} });
+    expect((await app(new Request('https://scorer.test/pac/v1/statistics', { method: 'POST', body: JSON.stringify({ request }) }))).status).toBe(403);
+  });
+});

@@ -427,7 +427,7 @@ The flow is the assessment flow, with the scorer in the vendor's place:
 - No plaintext answers or scores in databases, logs, caches or analytics; they exist only while a result is being scored and sealed.
 - Network addresses follow the operator logging rules.
 - Packages are used only to score the assessments they were registered for, kept only while licensed, and never extracted, copied or shared.
-- **Usage and statistics.** A scorer reports to each vendor only usage counts per package and month, and, if the vendor asks, item statistics aggregated over at least 20 results for that package. Nothing per student or per result.
+- **Usage and statistics.** A scorer reports to each vendor only usage counts per package and month, and, if the vendor asks, item statistics aggregated over at least 20 results for that package. Nothing per student or per result. Statistics cover one calendar month and are given only after the month has ended, so comparing two reports cannot isolate one result. They may give, per item, how often it was answered, answered correctly, and how often each choice was picked, and the number of results with each score; never text or numeric answers. The vendor asks with a request signed by its registered vendor key (`pac-statistics-request/1`: the scorer ID, vendor ID, package and the time), which the scorer accepts only within five minutes of that time and only for the package's own vendor; the scorer signs its answer with its scorer key.
 - **Certification.** The steward certifies scorers, with an independent audit every year against these obligations and P8.
 
 ### University-hosted scorers
