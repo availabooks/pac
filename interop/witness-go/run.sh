@@ -19,7 +19,7 @@ docker run -d --name pacport-interop-witness --network host --entrypoint node -v
   packages/registry/bin/pacport-witness.js --key /t/witness-key.json --name interop.test/witness \
   --state /t/witness-state.json --log "interop.test/log=$TEST_KEY" --listen 127.0.0.1:18792 >/dev/null
 sleep 2
-docker run --rm --network host -v "$PWD/interop/witness-go:/src" -v "$T:/t" -w /src golang:1.25 sh -c '
-  cp -r /src /build && cd /build && (test -f go.mod || go mod init pacport/interop >/dev/null 2>&1) && go mod tidy >/dev/null 2>&1 &&
+docker run --rm --network host -v "$PWD/interop/witness-go:/src" -v "$T:/t" -w /src golang:1 sh -c '
+  cp -r /src /build && cd /build && (test -f go.mod || go mod init pacport/interop 2>/dev/null) && go mod tidy &&
   go run . -proofs /t/proofs.json -log '"$LOG_URL"' -origin '"$ORIGIN"' -steward '"$STEWARD"' -witness '"$WITNESS"' \
     -witness-url http://127.0.0.1:18792 -test-key /t/log-key.json'

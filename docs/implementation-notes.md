@@ -109,7 +109,7 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
     the operator conformance checks require it.
 27. **Witnesses.** Cosignatures follow C2SP tlog-cosignature (`cosignature/v1`: key ID from SHA-256(name, newline,
     0x04, key); signature over `cosignature/v1\ntime <t>\n` and the checkpoint body; the line holds key ID,
-    8-byte time and signature). They have not yet been checked against another implementation's vectors. A
+    8-byte time and signature). They are checked against Go's implementations (below). A
     verifier (connector `registry.witnesses` and `witness_quorum`; client `WITNESSES` and `WITNESS_QUORUM` at
     build time; sample vendor `REGISTRY_WITNESSES`) refuses a checkpoint without the quorum: 2 when three or more
     witnesses are listed, 1 when one or two are. `pacport-witness` serves the C2SP tlog-witness API
@@ -118,7 +118,11 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
     one request at a time. The steward sends each checkpoint to every witness in `EXTERNAL_WITNESSES` with
     `pacport-registry submit-witness` and stops the deploy if one refuses; with outside witnesses set, only they
     are published as the witnesses readers require. Consistency proofs are checked against the RFC 6962 reference
-    vectors; the witness has not yet been tried against another implementation's log. Since December 26, 2026 the
+    vectors, and `interop/witness-go` checks PacPort against Go implementations (December 26, 2026, all
+    passing): its consistency proofs equal `golang.org/x/mod/sumdb/tlog`'s for every pair of sizes up to 70;
+    the published checkpoint and the witness's cosignature open with x/mod's `note` and transparency-dev's
+    cosignature/v1 verifier; the entry bundles hash to the checkpoint's root; and a Go client drives
+    `pacport-witness` through first contact, a 409, a proof from tlog, and a damaged proof (422). Since December 26, 2026 the
     test deployment's witness runs on its own machine (a Pine64 board), but it is still run by the same people as
     the steward, so it shows the protocol, not independence. `pacport-registry witness`, which reads the whole
     log instead, remains for single-machine setups.
