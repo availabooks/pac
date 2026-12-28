@@ -16,7 +16,7 @@ import blocklist from '../../../spec/wordlists/v1/blocklist.txt';
 import { api } from './api.js';
 import { h, mount } from './dom.js';
 import { chapterFrame, loadManifest } from './reader.js';
-import { courses, deviceMode, displayName, forgetEverything } from './storage.js';
+import { courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
 
 const LISTS = { version: 'v1', adjectives: parseWordList(adjectives), nouns1: parseWordList(nouns1), nouns2: parseWordList(nouns2), blocklist: parseBlocklist(blocklist) };
@@ -230,6 +230,22 @@ async function courseView(course) {
 }
 
 // ---- 5. Reader
+/**
+ * The chapter with its text size control. The client can't reach inside the sandboxed frame, so it scales the frame:
+ * at 150% the frame is laid out at two thirds of the width and drawn half again as large, so lines still wrap to fit.
+ */
+function sizedFrame(frame) {
+  const box = h('div', { class: 'chapter-box' }, frame);
+  const apply = (percent) => box.style.setProperty('--text-scale', String(percent / 100));
+  const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'text-size', autocomplete: 'off', onchange: () => {
+    const percent = Number(select.value);
+    textSize.set(percent);
+    apply(percent);
+  } }, TEXT_SIZES.map((p) => h('option', { value: String(p), selected: p === textSize.get() }, `${p}%`))));
+  apply(textSize.get());
+  return [h('div', { class: 'text-size' }, h('label', { for: 'text-size' }, S.textSize), select), box];
+}
+
 async function chapter(course, n) {
   let m, cat, frame;
   try {
@@ -257,7 +273,7 @@ async function chapter(course, n) {
     h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, `← ${m.title ?? m.book_id}`),
       h('span', { class: 'attribution' }, ' · ', m.attribution, m.free_url ? [' · ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null)),
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
-    frame,
+    sizedFrame(frame),
     h('div', { class: 'actions' }, markBtn,
       checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),

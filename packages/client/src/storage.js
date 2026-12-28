@@ -19,6 +19,16 @@ export const displayName = {
   set: (v) => (shared() ? sessionStorage : localStorage).setItem('pac.name', v),
 };
 
+/** Percent sizes the reader can choose for chapter text. */
+export const TEXT_SIZES = [85, 100, 115, 130, 150, 175, 200];
+export const textSize = {
+  get() {
+    const v = Number((shared() ? sessionStorage : localStorage).getItem('pac.textSize'));
+    return TEXT_SIZES.includes(v) ? v : 100;
+  },
+  set: (v) => (shared() ? sessionStorage : localStorage).setItem('pac.textSize', String(v)),
+};
+
 function idb() {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open(DB, 1);

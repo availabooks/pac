@@ -132,6 +132,13 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
     sync) when a record names a key it doesn't know, so a new key works at once. The test deployment's build
     does this when `VENDOR_URL` changes.
 
+## Reader choices
+
+- **Text size.** The specification does not mention one. The client offers 85% to 200% for chapter text, kept on the
+  device like the display name (session storage on a shared device) and never sent. It scales the sandboxed frame from
+  outside, so the frame keeps its restrictions and needs no script. Chrome, Edge and Firefox hold the reader's place when
+  the text reflows; Safari does not, and the client cannot scroll the frame for it.
+
 ## Scorers: phase A choices
 
 - **Module interface.** `score(input, input_len, data, data_len) -> i64` with the answer key passed as separate

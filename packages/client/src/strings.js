@@ -22,6 +22,7 @@ export const S = {
   yourCourses: 'Your courses on this device',
   freeVersion: 'Read the free version',
   chapters: 'Chapters',
+  textSize: 'Text size',
   done: 'Done',
   markDone: 'Mark chapter complete',
   markedDone: 'Chapter marked complete',
