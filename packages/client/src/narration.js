@@ -90,6 +90,7 @@ export function narrationPlayer(frame, clips, load) {
   const skip = (by) => {
     index = Math.min(Math.max(index + by, 0), clips.length - 1);
     loaded = -1;
+    audio.pause(); // the last passage must not talk on while this one is fetched
     if (playing) play();
     else { render(); mark(); }
   };
