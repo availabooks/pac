@@ -23,7 +23,7 @@ export async function loadManifest(book, edition) {
   return manifests.get(key);
 }
 
-async function verifiedFile(m, path) {
+export async function verifiedFile(m, path) {
   const f = m.files.find((x) => x.path === path);
   if (!f) throw new Error('missing_file');
   return { bytes: await checkFileHash(await api.bookFile(m.book_id, m.edition, `files/${f.sha256}`), f.sha256), type: f.media_type };
@@ -35,7 +35,13 @@ function dataUrl(bytes, type) {
   return `data:${type};base64,${btoa(bin)}`;
 }
 
-/** Builds the sandboxed frame's srcdoc from verified files only. */
+// Marks the passage being read aloud (see narration.js).
+const READING = '<style>:target { background: #fff3c4; color: #1a1f2b; box-shadow: -.3rem 0 #d98a00; scroll-margin-top: 15vh; }</style>';
+
+/**
+ * Builds the sandboxed frame's srcdoc from verified files only. Also lists the chapter's narration: each element whose
+ * `data-audio` names an audio file in the bundle, in reading order.
+ */
 export async function chapterFrame(m, chapter, title) {
   const entry = m.toc.find((c) => c.chapter === chapter);
   const { bytes } = await verifiedFile(m, entry.path);
@@ -73,6 +79,11 @@ export async function chapterFrame(m, chapter, title) {
     if (!a.textContent.includes(url.hostname)) a.append(doc.createTextNode(` (${url.hostname})`));
   }
   for (const el of doc.querySelectorAll('*')) for (const at of [...el.attributes]) if (/^on/i.test(at.name)) el.removeAttribute(at.name);
+  const clips = [...doc.querySelectorAll('[data-audio]')].map((el, i) => {
+    el.id = `passage-${i + 1}`;
+    return { id: el.id, path: new URL(el.getAttribute('data-audio') ?? '', `https://bundle.invalid/${entry.path}`).pathname.slice(1) };
+  }).filter((c) => m.files.some((f) => f.path === c.path && f.media_type.startsWith('audio/')));
+  if (clips.length) doc.head.insertAdjacentHTML('beforeend', READING);
   const frame = document.createElement('iframe');
   // No scripts and no same-origin; popups only so a reader's click on an https link opens a normal tab.
   frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
@@ -80,5 +91,5 @@ export async function chapterFrame(m, chapter, title) {
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.className = 'chapter-frame';
   frame.srcdoc = '<!DOCTYPE html>' + doc.documentElement.outerHTML;
-  return frame;
+  return { frame, clips };
 }

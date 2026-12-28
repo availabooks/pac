@@ -6,12 +6,12 @@
  * plus the chapter HTML files and assets it references.
  */
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
-import { join, relative, extname, sep } from 'node:path';
+import { join, relative, extname, posix, sep } from 'node:path';
 import {
   canonicalJson, checkFileHash, checkManifest, keyId, publicKeyFor, sha256, signBytes, toHex, utf8, verifyBundleManifest,
 } from '@pacport/core';
 
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.gif': 'image/gif' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.gif': 'image/gif', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4' };
 
 function walk(dir) {
   const out = [];
@@ -46,16 +46,22 @@ export async function build(srcDir, outDir, o) {
   mkdirSync(join(outDir, 'files'), { recursive: true });
   const files = [];
   const problems = [];
+  const clips = [];
   for (const p of walk(srcDir)) {
     const rel = relative(srcDir, p).split(sep).join('/');
     if (rel === 'book.json') continue;
     const bytes = readFileSync(p);
-    if (extname(p) === '.html') problems.push(...accessibilityProblems(rel, bytes.toString('utf8')));
+    if (extname(p) === '.html') {
+      const html = bytes.toString('utf8');
+      problems.push(...accessibilityProblems(rel, html));
+      for (const [, clip] of html.matchAll(/\sdata-audio="([^"]*)"/g)) clips.push([rel, posix.join(posix.dirname(rel), clip)]);
+    }
     const hash = toHex(await sha256(bytes));
     writeFileSync(join(outDir, 'files', hash), bytes);
     files.push({ path: rel, sha256: hash, size: bytes.length, media_type: TYPES[extname(p).toLowerCase()] ?? 'application/octet-stream' });
   }
   if (problems.length) throw new Error(`accessibility check failed:\n  ${problems.join('\n  ')}`);
+  for (const [page, clip] of clips) if (!files.some((f) => f.path === clip && f.media_type.startsWith('audio/'))) throw new Error(`${page} names a missing narration clip: ${clip}`);
   for (const ch of book.chapters) if (!files.some((f) => f.path === ch.path)) throw new Error(`toc names a missing file: ${ch.path}`);
   const manifest = checkManifest({
     format: 'pac-bundle/1',

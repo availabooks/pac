@@ -22,9 +22,13 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .chapters li { margin: .4rem 0; }
 .done { color: #1d7a3a; font-weight: 600; }
 .score { font-weight: 600; }
-.text-size { display: flex; justify-content: flex-end; align-items: center; gap: .5rem; margin-bottom: .5rem; }
-.text-size label { margin: 0; font-weight: 400; }
-.text-size select { font: inherit; padding: .3rem .5rem; border: 1px solid #6f7f84; border-radius: var(--radius); background: #fff; color: var(--fg); }
+.reader-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; margin-bottom: .5rem; }
+.narration, .text-size { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.text-size { margin-left: auto; }
+.narration button { padding: .3rem .8rem; }
+.narration .primary { min-width: 5.5rem; }
+.reader-tools label { margin: 0; font-weight: 400; }
+.reader-tools select { font: inherit; padding: .3rem .5rem; border: 1px solid #6f7f84; border-radius: var(--radius); background: #fff; color: var(--fg); }
 .chapter-box { height: 70vh; overflow: hidden; border: 1px solid #d5dde0; border-radius: var(--radius); background: #fff; }
 .chapter-frame { display: block; width: calc(100% / var(--text-scale, 1)); height: calc(100% / var(--text-scale, 1)); border: 0; transform: scale(var(--text-scale, 1)); transform-origin: 0 0; }
 .crumbs { margin-bottom: .8rem; }

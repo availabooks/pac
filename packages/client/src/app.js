@@ -15,7 +15,8 @@ import nouns2 from '../../../spec/wordlists/v1/nouns2.txt';
 import blocklist from '../../../spec/wordlists/v1/blocklist.txt';
 import { api } from './api.js';
 import { h, mount } from './dom.js';
-import { chapterFrame, loadManifest } from './reader.js';
+import { narrationPlayer } from './narration.js';
+import { chapterFrame, loadManifest, verifiedFile } from './reader.js';
 import { courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
 
@@ -231,10 +232,10 @@ async function courseView(course) {
 
 // ---- 5. Reader
 /**
- * The chapter with its text size control. The client can't reach inside the sandboxed frame, so it scales the frame:
+ * The chapter with its narration player, if it has one, and its text size control. The client can't reach inside the sandboxed frame, so it scales the frame:
  * at 150% the frame is laid out at two thirds of the width and drawn half again as large, so lines still wrap to fit.
  */
-function sizedFrame(frame) {
+function sizedFrame(frame, player) {
   const box = h('div', { class: 'chapter-box' }, frame);
   const apply = (percent) => box.style.setProperty('--text-scale', String(percent / 100));
   const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'text-size', autocomplete: 'off', onchange: () => {
@@ -243,16 +244,16 @@ function sizedFrame(frame) {
     apply(percent);
   } }, TEXT_SIZES.map((p) => h('option', { value: String(p), selected: p === textSize.get() }, `${p}%`))));
   apply(textSize.get());
-  return [h('div', { class: 'text-size' }, h('label', { for: 'text-size' }, S.textSize), select), box];
+  return [h('div', { class: 'reader-tools' }, player, h('div', { class: 'text-size' }, h('label', { for: 'text-size' }, S.textSize), select)), box];
 }
 
 async function chapter(course, n) {
-  let m, cat, frame;
+  let m, cat, view;
   try {
     [m, cat] = await Promise.all([loadManifest(course.book, course.edition), api.catalog()]);
     const t = m.toc.find((c) => c.chapter === n) ?? m.toc[0];
     n = t.chapter;
-    frame = await chapterFrame(m, n, t.title);
+    view = await chapterFrame(m, n, t.title);
   } catch (e) { return fail(e.message === 'hash_mismatch' || e.code ? S.tampered : S.offline); }
   const chk = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition)?.chapters.find((c) => c.chapter === n);
   const checkId = chk?.check_id && chk.check_vendor_id ? chk.check_id : null;
@@ -273,7 +274,7 @@ async function chapter(course, n) {
     h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, `← ${m.title ?? m.book_id}`),
       h('span', { class: 'attribution' }, ' · ', m.attribution, m.free_url ? [' · ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null)),
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
-    sizedFrame(frame),
+    sizedFrame(view.frame, view.clips.length > 0 && narrationPlayer(view.frame, view.clips, (path) => verifiedFile(m, path))),
     h('div', { class: 'actions' }, markBtn,
       checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
@@ -396,6 +397,7 @@ if (deviceMode.get() === 'shared') {
   let t;
   const reset = () => { clearTimeout(t); t = setTimeout(async () => { await forgetEverything(); location.replace('/'); }, 30 * 60_000); };
   ['click', 'keydown'].forEach((ev) => addEventListener(ev, reset));
+  addEventListener('play', reset, true); // each narration clip counts as use
   reset();
 }
 

@@ -138,6 +138,12 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   device like the display name (session storage on a shared device) and never sent. It scales the sandboxed frame from
   outside, so the frame keeps its restrictions and needs no script. Chrome, Edge and Firefox hold the reader's place when
   the text reflows; Safari does not, and the client cannot scroll the frame for it.
+- **Narration.** The specification does not mention audio. A chapter element's `data-audio` names a clip in the same
+  bundle, relative to the chapter, and reading order is the order in the chapter, so the manifest format is unchanged
+  and every clip is hash-checked like any other file. The publisher tool refuses a chapter that names a missing clip.
+  Clips play in the client, not the frame, from `blob:` addresses, so the client's page needs `media-src blob:` in its
+  Content Security Policy. The passage being read is marked by moving the frame to `about:srcdoc#<id>`, which the
+  frame's `:target` style shows; no script runs in the frame.
 
 ## Scorers: phase A choices
 
