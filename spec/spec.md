@@ -238,7 +238,7 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 
 ### Narration
 
-A book may include recorded narration: audio clips that read a chapter's passages aloud. Narration is optional for publishers, and a chapter reads the same without it.
+A book may include recorded narration: audio clips that read a chapter's passages aloud. Narration is optional for publishers, and a chapter reads the same without it. When a book has narration, every certified operator's client offers it.
 
 - **Finding clips.** An element with a `data-audio` attribute is a narrated passage (see Narration clips). Passages play in the order they appear in the chapter. The client ignores a `data-audio` that does not name an audio file in the manifest.
 - **Checked before playing.** The client checks each clip's hash against the signed manifest and refuses to play one that fails, as it does for text.
@@ -842,7 +842,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
-- Must every certified client play narration when a book has it, or may an operator leave it out if it tells students so?
-- Should the client fetch a whole chapter's narration at once, so the operator can't see the pace of listening? The first narrated book averages 26 MB of audio a chapter, which is a lot on a phone plan.
+- Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
+- Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from the operator, but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.
