@@ -99,6 +99,7 @@ The protocol guarantees that identity and course activity are never held togethe
 - A scorer sees answers and scores in plaintext at the moment of scoring, and the student's network address, but does not retain them. A scorer used for many assessments sees many students' addresses, so its logs follow the operator logging rules.
 - A scorer holds vendors' scoring packages, including answer keys. Scorer terms and audits protect them.
 - The operator sees network addresses transiently for rate limiting.
+- The operator serves book files, so at the moment of each request it can see which chapter, and which narration clip, went to a network address. Clips are fetched one at a time, so they show the pace of listening, not just that a chapter was opened. The requests name no profile, and the logging rules forbid keeping them with an address.
 - The university must trust that the deployed client matches the published source. Client integrity measures and client pinning make this checkable.
 
 ### FERPA position
@@ -199,7 +200,7 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 - Served only from the operator's course-mode origin, a registrable domain separate from any content publisher's, so cookies and storage are isolated by the browser.
 - No login, no account features, no links that pass a session to or from a publisher's site.
 - No third-party scripts, analytics, tag managers, ad pixels, error reporters or session-replay tools.
-- Strict Content Security Policy: `connect-src` limited to the operator's API (and the OHTTP relay, if used); vendor content only in cross-origin iframes.
+- Strict Content Security Policy: `connect-src` limited to the operator's API (and the OHTTP relay, if used); vendor content only in cross-origin iframes. A client that plays narration also needs `media-src blob:`, and allows no other media source.
 - `Referrer-Policy: no-referrer` on every page.
 - All book content is served from the operator's own mirror of signed publisher release bundles, never loaded from a publisher's site. The client checks every file's hash against the signed manifest before displaying it.
 
@@ -234,6 +235,17 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 - Chapter HTML is shown in a sandboxed frame with no scripts and no same-origin access, built only from files checked against the signed manifest.
 - Stylesheets from the bundle are inlined, and CSS `url()` references are dropped. Images are replaced by data URLs of hash-checked files; any image not in the bundle is removed.
 - **Links.** `https` links open in a new tab with no referrer (`target="_blank"`, `rel="noopener noreferrer"`) and show the destination's host. Every other link (relative, `mailto:`, `javascript:` and so on) is shown as plain text. The frame allows popups that escape the sandbox, and nothing else, so a click opens an ordinary tab. Links are part of the signed bundle; a click tells the destination only that someone reading the book followed it.
+
+### Narration
+
+A book may include recorded narration: audio clips that read a chapter's passages aloud. Narration is optional for publishers, and a chapter reads the same without it.
+
+- **Finding clips.** An element with a `data-audio` attribute is a narrated passage (see Narration clips). Passages play in the order they appear in the chapter. The client ignores a `data-audio` that does not name an audio file in the manifest.
+- **Checked before playing.** The client checks each clip's hash against the signed manifest and refuses to play one that fails, as it does for text.
+- **Played outside the chapter.** The client plays clips from memory (`blob:` addresses), outside the chapter's frame. The frame gains no scripts and no permissions.
+- **Following along.** The client may show which passage is being read by giving each passage an ID and moving the frame to `about:srcdoc#<id>`, where a `:target` style marks it. This needs no script in the frame.
+- **Only when asked.** Narration never starts by itself, and the client fetches no clip until the student starts it. It may then fetch the next passage ahead of time.
+- **Not recorded.** Listening is not an event. Requests for clips carry no code, lookup ID or other identifier, and the client reports nothing about what was played.
 
 ## Profiles and event recording
 
@@ -270,6 +282,7 @@ POST /profiles
 
 - Record section or chapter completion and day-level dates by default.
 - Do not record per-page timestamps, scroll depth, dwell time, or time of day.
+- Do not record whether, when or how far a student listened to narration. Listening can suggest a disability.
 - Any new event type requires a published specification change.
 
 ### Deletion and expiry
@@ -710,7 +723,7 @@ A content publisher licenses books to operators. Nothing a publisher runs may ob
 
 ### Signed release bundles
 
-Publishers deliver content to operators only as signed release bundles, which operators mirror and serve from their own hosting. Course-mode pages never load books, images or fonts from a publisher-controlled host.
+Publishers deliver content to operators only as signed release bundles, which operators mirror and serve from their own hosting. Course-mode pages never load books, images, audio or fonts from a publisher-controlled host.
 
 - **Content-addressed.** Every file is named by its SHA-256 hash. A manifest lists the book ID, edition, each file's path and hash, and the license terms.
 - **Signed.** The publisher signs each manifest with an Ed25519 release key. The public key is published on the publisher's site and in the steward's registry, and key rotations go in an append-only log.
@@ -726,6 +739,14 @@ Publishers deliver content to operators only as signed release bundles, which op
 - `manifest.json` also carries `attribution`, the credit line the publisher requires, and `free_url`, the HTTPS address of the title's free version on the publisher's site. `free_url` is required when the publisher offers the title free and omitted otherwise. Both are covered by the signature. Operators show them wherever the book appears: before purchase, on the course's first screen and in the reader's book menu. They open `free_url` in a new tab with `rel="noreferrer noopener"` and add no parameters, so the publisher cannot tell a course reader from any other visitor.
 - Files are stored at `files/<sha256>`, with the hash in lowercase hex.
 - `manifest.sig` holds the Ed25519 signature over the manifest's canonical bytes, base64url, together with the signing key's `key_id` (the SHA-256 of the public key, in hex). The key must be a current `publisher_key` entry in the registry.
+
+**Narration clips.** Narration needs no new manifest fields.
+
+- Each clip is an ordinary bundle file, listed in `files` with `media_type` `audio/mpeg` (MP3) or `audio/mp4` (AAC).
+- The element a clip reads carries `data-audio`, the clip's path relative to the chapter file: `<p data-audio="audio/flbc3s.mp3">`. A long paragraph may be split into several `span` elements, each with its own clip. A narrated element never contains another.
+- Every `data-audio` names an audio file in the bundle. Publisher tooling refuses to build a release where one does not.
+- A clip reads the text of its element. It may also speak a label the page adds with CSS (such as "Note:") or describe an image, but it never carries course content that is missing from the text.
+- Changing a clip changes the release, so a corrected recording ships as a new edition, like any other correction.
 
 ### Separation from course activity
 
@@ -751,6 +772,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 - Course-mode endpoints do not write IP addresses to logs; rate limiting uses addresses in memory only.
 - Where a log needs an address (e.g. abuse investigation), truncate it (/24 for IPv4, /48 for IPv6) and keep it no longer than 7 days.
 - Configure CDN, WAF and load-balancer logging to the same rules.
+- Requests for narration clips are not logged one by one, even without an address. An operator may keep daily totals for each book.
 - Course-mode logs are a separate pipeline with separate retention, never joined with any other dataset.
 - No browser fingerprinting or device-ID libraries anywhere.
 
@@ -780,6 +802,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 ### Accessibility
 
 - WCAG conformance for the client and all vendor content; a VPAT available to universities.
+- Narration does not replace support for screen readers. Its controls work from the keyboard and have accessible names, and moving to the next passage does not move keyboard focus or make a screen reader speak over the clip.
 
 ### Commitments to universities and vendors
 
@@ -819,5 +842,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
+- Must every certified client play narration when a book has it, or may an operator leave it out if it tells students so?
+- Should the client fetch a whole chapter's narration at once, so the operator can't see the pace of listening? The first narrated book averages 26 MB of audio a chapter, which is a lot on a phone plan.
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.
