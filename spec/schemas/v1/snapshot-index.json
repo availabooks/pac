@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/snapshot-index.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/snapshot-index.json",
   "title": "PAC feed snapshot index: response of GET /feed/snapshots/{date}",
   "type": "object",
   "required": [

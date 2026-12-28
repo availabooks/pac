@@ -1,7 +1,7 @@
 # PacPort implementation notes
 
 What exists, how it maps to the PAC Specification, and the choices made where the specification is silent. The
-specification governs: where this code and [spec/spec.md](https://github.com/theGove/pac/blob/main/spec/spec.md) differ, that is a bug in one of them.
+specification governs: where this code and [spec/spec.md](https://github.com/availabooks/pac/blob/main/spec/spec.md) differ, that is a bug in one of them.
 
 ## Status
 
@@ -22,7 +22,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `dev-operator` | Profiles, events, authorizations and return handles for assessments and comprehension checks (naming the package when a scorer runs it; nothing the operator wrote is offered without one), no scoring, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
 
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
-headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/theGove/pac/tree/main/deploy/canvas-e2e).
+headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/availabooks/pac/tree/main/deploy/canvas-e2e).
 
 ## Choices written into the specification
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/record-plaintext.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/record-plaintext.json",
   "title": "PAC record plaintext (v1): the canonical JSON inside a sealed record",
   "oneOf": [
     {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/feed-record.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/feed-record.json",
   "title": "PAC feed record: one line of a prefix or snapshot part",
   "type": "object",
   "required": [

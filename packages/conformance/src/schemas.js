@@ -9,7 +9,7 @@ const Ajv2020 = /** @type {any} */ (Ajv2020Module).default ?? Ajv2020Module;
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const names = readdirSync(dir).filter((f) => f.endsWith('.json'));
 for (const f of names) ajv.addSchema(JSON.parse(readFileSync(dir + f, 'utf8')));
-const base = 'https://github.com/theGove/pac/blob/main/spec/schemas/v1/';
+const base = 'https://github.com/availabooks/pac/blob/main/spec/schemas/v1/';
 
 export const SCHEMAS = names.map((f) => f.replace(/\.json$/, ''));
 

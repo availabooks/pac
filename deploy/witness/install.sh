@@ -17,7 +17,7 @@ fi
 command -v node >/dev/null && command -v npm >/dev/null && command -v git >/dev/null || \
   { apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs npm git >/dev/null; }
 id pacport-witness >/dev/null 2>&1 || useradd --system --home-dir $S --shell /usr/sbin/nologin pacport-witness
-if [ -d $D/pac/.git ]; then git -C $D/pac pull -q; else mkdir -p $D && git clone -q https://github.com/theGove/pac $D/pac; fi
+if [ -d $D/pac/.git ]; then git -C $D/pac pull -q; else mkdir -p $D && git clone -q https://github.com/availabooks/pac $D/pac; fi
 # The shell reads this file as it runs, so carry on with the version just pulled.
 [ -n "${PAC_PULLED:-}" ] || PAC_PULLED=1 exec sh $D/pac/deploy/witness/install.sh
 (cd $D/pac && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --workspace=@pacport/registry >/dev/null)

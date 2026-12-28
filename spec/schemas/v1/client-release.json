@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/client-release.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/client-release.json",
   "title": "PAC client release manifest: /.well-known/pac/client-release.json",
   "type": "object",
   "additionalProperties": false,

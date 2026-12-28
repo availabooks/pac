@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/result-return.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/result-return.json",
   "title": "PAC result return: body of POST /results, from a vendor or a scorer",
   "type": "object",
   "additionalProperties": false,

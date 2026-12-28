@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/scoring-manifest.json",
+  "$id": "https://github.com/availabooks/pac/blob/main/spec/schemas/v1/scoring-manifest.json",
   "title": "PAC scoring package manifest (manifest.json)",
   "type": "object",
   "additionalProperties": false,

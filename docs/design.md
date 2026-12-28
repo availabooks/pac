@@ -8,9 +8,9 @@ the university, stands in for login, keys and identity. PacPort is PAC's open-so
 code universities, operators, vendors and publishers run so they don't each build the cryptography and LTI plumbing
 themselves.
 
-Code: this repo (GitHub: `theGove/pac`). The specification is
-[spec/spec.md](https://github.com/theGove/pac/blob/main/spec/spec.md); package READMEs and the
-[repository README](https://github.com/theGove/pac/blob/main/README.md) cover use. This doc covers what the project is
+Code: this repo (GitHub: `availabooks/pac`). The specification is
+[spec/spec.md](https://github.com/availabooks/pac/blob/main/spec/spec.md); package READMEs and the
+[repository README](https://github.com/availabooks/pac/blob/main/README.md) cover use. This doc covers what the project is
 for, the choices behind it, how it fits the other projects, and what is still open. Status as of December 22, 2026.
 
 ## Where it runs
@@ -21,8 +21,8 @@ registry entries and publishes the registry (a tlog-tiles log cosigned by a witn
 a signed list); the development operator and the course-mode client on a third; and the scorer, a sample
 assessment vendor and a sample publisher on a fourth. Each party makes and keeps its own key on its own machine
 and signs its own entry; the operator signs its client and scoring packages, and the publisher its bundle, there.
-See [deploy/container](https://github.com/theGove/pac/tree/main/deploy/container) and
-[deploy/split](https://github.com/theGove/pac/tree/main/deploy/split). The machines have one owner, so they show
+See [deploy/container](https://github.com/availabooks/pac/tree/main/deploy/container) and
+[deploy/split](https://github.com/availabooks/pac/tree/main/deploy/split). The machines have one owner, so they show
 where the parties are separated, not that they are independent. How to connect a Canvas is in
 [setup-canvas.md](setup-canvas.md).
 
@@ -99,6 +99,7 @@ where the parties are separated, not that they are independent. How to connect a
 | 2026-12-23 | The test deployment split across three machines: the operator and client, and the scorer and sample vendor, each moved to their own server (`deploy/split`). The operator and client then moved to `privacourse.com` names and the scorer to a `usemycloud.org` name, with new keys (the old ones revoked); the connector now re-reads a moved operator's entry at once |
 | 2026-12-23 | The test steward moved to a fourth machine (`deploy/split/steward.sh`); the university host now only builds its connector and pins the client release the steward built (`university.sh`). The connector tells students when course mode can't be reached instead of reporting a mismatch |
 | 2026-12-24 | Each party in the test deployment makes its own key on its own machine and signs its own registry entry; the steward only countersigns, and revokes a superseded key from the day after its replacement starts. The connector no longer checks a stored feed record again |
+| 2026-12-28 | The repository moved from `theGove/pac` to `availabooks/pac` (old URLs redirect); the signed sample bundle keeps its old link |
 | 2026-12-26 | The registry witness speaks the C2SP tlog-witness protocol (`pacport-witness`, consistency proofs) and runs on its own machine in the test deployment; the steward submits each checkpoint to it |
 | 2026-12-24 | Scorers, phase B: university-hosted scorers (named in the launch fragment, results straight to the university's connector) and the re-run check, in the specification and built |
 | 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |

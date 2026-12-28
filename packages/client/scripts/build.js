@@ -40,7 +40,7 @@ const manifest = {
   format: 'pac-client-release/1',
   version: pkg.version,
   released: epoch ? new Date(epoch * 1000).toISOString().slice(0, 10) : '1970-01-01',
-  source: { repository: 'https://github.com/theGove/pac', commit: process.env.SOURCE_COMMIT ?? 'unknown' },
+  source: { repository: 'https://github.com/availabooks/pac', commit: process.env.SOURCE_COMMIT ?? 'unknown' },
   files,
 };
 const bytes = utf8(canonicalJson(manifest));
