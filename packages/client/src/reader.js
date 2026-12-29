@@ -39,6 +39,19 @@ function dataUrl(bytes, type) {
 const READING = '<style>:target { background: #fff3c4; color: #1a1f2b; box-shadow: -.3rem 0 #d98a00; scroll-margin-top: 15vh; }</style>';
 
 /**
+ * Removes event handlers, and every link that is not a checked `a[href]` or a reference inside the chapter (image-map
+ * areas, SVG `xlink:href`), so none can open a tab outside the sandbox.
+ */
+export function cleanAttributes(doc) {
+  for (const el of doc.querySelectorAll('*')) {
+    for (const { name, value } of [...el.attributes]) {
+      const link = /^(xlink:)?href$/i.test(name) && !(name === 'href' && el.localName === 'a') && !value.startsWith('#');
+      if (link || /^on/i.test(name)) el.removeAttribute(name);
+    }
+  }
+}
+
+/**
  * Builds the sandboxed frame's srcdoc from verified files only. Also lists the chapter's narration: each element whose
  * `data-audio` names an audio file in the bundle, in reading order.
  */
@@ -46,7 +59,7 @@ export async function chapterFrame(m, chapter, title) {
   const entry = m.toc.find((c) => c.chapter === chapter);
   const { bytes } = await verifiedFile(m, entry.path);
   const doc = new DOMParser().parseFromString(fromUtf8(bytes), 'text/html');
-  doc.querySelectorAll('script, iframe, object, embed, form, base, meta[http-equiv]').forEach((e) => e.remove());
+  doc.querySelectorAll('script, iframe, object, embed, form, base, meta[http-equiv], animate, set').forEach((e) => e.remove());
   const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
   for (const link of doc.querySelectorAll('link')) {
     const href = link.getAttribute('href');
@@ -76,17 +89,24 @@ export async function chapterFrame(m, chapter, title) {
     a.setAttribute('rel', 'noopener noreferrer');
     a.setAttribute('referrerpolicy', 'no-referrer');
     a.setAttribute('title', url.href);
-    if (!a.textContent.includes(url.hostname)) a.append(doc.createTextNode(` (${url.hostname})`));
+    if (!a.textContent.includes(url.hostname)) {
+      const host = doc.createElement('span');
+      host.dataset.added = ''; // not the book's words, so notes skip it
+      host.textContent = ` (${url.hostname})`;
+      a.append(host);
+    }
   }
-  for (const el of doc.querySelectorAll('*')) for (const at of [...el.attributes]) if (/^on/i.test(at.name)) el.removeAttribute(at.name);
+  cleanAttributes(doc);
   const clips = [...doc.querySelectorAll('[data-audio]')].map((el, i) => {
     el.id = `passage-${i + 1}`;
     return { id: el.id, path: new URL(el.getAttribute('data-audio') ?? '', `https://bundle.invalid/${entry.path}`).pathname.slice(1) };
   }).filter((c) => m.files.some((f) => f.path === c.path && f.media_type.startsWith('audio/')));
+  doc.head.insertAdjacentHTML('beforeend', '<style>mark[data-note] { background: #ffe27a; color: #1a1f2b; }</style>');
   if (clips.length) doc.head.insertAdjacentHTML('beforeend', READING);
   const frame = document.createElement('iframe');
-  // No scripts and no same-origin; popups only so a reader's click on an https link opens a normal tab.
-  frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+  // Never add allow-scripts here: with allow-same-origin it would let a book run code as the client. Same-origin alone
+  // lets the client reach in, for highlights and notes. Popups only so a click on an https link opens a normal tab.
+  frame.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
   frame.setAttribute('title', title);
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.className = 'chapter-frame';

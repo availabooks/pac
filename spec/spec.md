@@ -89,6 +89,7 @@ The protocol guarantees that identity and course activity are never held togethe
 | Scorer alters a score | Scorer signature; the sealed result carries the answers, so the package can be run again on them (Re-run check) |
 | Leaked or shared code | The university rotates the code and ignores events under the old lookup ID |
 | Shared computer | Session-only storage option; "Not you?" removal |
+| A book's HTML tries to run code as the client | The chapter's frame never allows scripts; scripts and event handlers are removed; signed bundles; strict CSP |
 | Malicious client update exfiltrates the code | Open-source client, reproducible builds, published hashes, client pinning by the connector, strict CSP, audits |
 | Collusion between an operator and a vendor | Neither holds identity; contractual no-re-identification terms |
 | LMS provider combines its data with an operator's | Connector conformance profile keeps codes out of LMS analytics; contractual terms |
@@ -232,9 +233,10 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 
 ### Chapter display
 
-- Chapter HTML is shown in a sandboxed frame with no scripts and no same-origin access, built only from files checked against the signed manifest.
+- Chapter HTML is shown in a sandboxed frame in which no script can run, built only from files checked against the signed manifest.
+- The frame may have same-origin access (`allow-same-origin`), so that the client can read what the student selects and mark highlights. It never has `allow-scripts`: the two together would let a book run code as the client. The client also removes scripts and event handlers from the chapter before showing it.
 - Stylesheets from the bundle are inlined, and CSS `url()` references are dropped. Images are replaced by data URLs of hash-checked files; any image not in the bundle is removed.
-- **Links.** `https` links open in a new tab with no referrer (`target="_blank"`, `rel="noopener noreferrer"`) and show the destination's host. Every other link (relative, `mailto:`, `javascript:` and so on) is shown as plain text. The frame allows popups that escape the sandbox, and nothing else, so a click opens an ordinary tab. Links are part of the signed bundle; a click tells the destination only that someone reading the book followed it.
+- **Links.** `https` links open in a new tab with no referrer (`target="_blank"`, `rel="noopener noreferrer"`) and show the destination's host. Every other link (relative, `mailto:`, `javascript:` and so on) is shown as plain text. The frame allows popups that escape the sandbox, and nothing else besides same-origin access, so a click opens an ordinary tab. Links are part of the signed bundle; a click tells the destination only that someone reading the book followed it.
 
 ### Narration
 
@@ -246,6 +248,15 @@ A book may include recorded narration: audio clips that read a chapter's passage
 - **Following along.** The client may show which passage is being read by giving each passage an ID and moving the frame to `about:srcdoc#<id>`, where a `:target` style marks it. This needs no script in the frame.
 - **Only when asked.** Narration never starts by itself, and the client fetches no clip until the student starts it. It may then fetch the next passage ahead of time.
 - **Not recorded.** Listening is not an event. Requests for clips carry no code, lookup ID or other identifier, and the client reports nothing about what was played.
+
+### Highlights and notes
+
+A client may let students highlight passages and write notes. They belong to the student, and no one else receives them.
+
+- **Never sent.** The client never sends a highlight or note, or the fact that one exists, to the operator, the university, the publisher or a vendor. Making one is not an event.
+- **Kept on the device.** They are stored in the browser, on the operator's course-mode origin. On a shared device they last only until the tab closes, and the client says so. "Remove from this device" deletes them, with a warning first.
+- **Or in the student's hub.** A student who has linked a hub may keep them there, encrypted (see Student hubs). Highlights and notes work without one.
+- **The student can take them.** The client offers them as a file a person can read, made in the browser.
 
 ## Profiles and event recording
 
@@ -283,6 +294,7 @@ POST /profiles
 - Record section or chapter completion and day-level dates by default.
 - Do not record per-page timestamps, scroll depth, dwell time, or time of day.
 - Do not record whether, when or how far a student listened to narration. Listening can suggest a disability.
+- Do not record highlights or notes, or how many there are.
 - Any new event type requires a published specification change.
 
 ### Deletion and expiry
@@ -871,5 +883,6 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Should publishers be able to suggest points for assessments, or ship assessments in a bundle, as well as instructors placing them?
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from the operator, but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
+- May a client import a file of notes that the student exported from the publisher's own site? The file would be read only in the browser and pass no session or account, but the rule against linking reader accounts to an operator names "import my notes" features, so it would need clearer wording.
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.

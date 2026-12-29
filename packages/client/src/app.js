@@ -17,7 +17,8 @@ import { api } from './api.js';
 import { h, mount } from './dom.js';
 import { narrationPlayer } from './narration.js';
 import { chapterFrame, loadManifest, verifiedFile } from './reader.js';
-import { courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
+import { annotator, notesText } from './annotate.js';
+import { chapterNotes, courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
 
 const LISTS = { version: 'v1', adjectives: parseWordList(adjectives), nouns1: parseWordList(nouns1), nouns2: parseWordList(nouns2), blocklist: parseBlocklist(blocklist) };
@@ -227,7 +228,22 @@ async function courseView(course) {
         course.completed.includes(c.chapter) && h('span', { class: 'done' }, ` ✓ ${S.done}`),
         score && h('span', { class: 'score' }, ` · ${S.checkScore(score.score, score.max_score)}`));
     })),
-    assessmentList(course)));
+    assessmentList(course),
+    await notesSummary(course, m)));
+}
+
+/** Where the notes are kept, and a way to take them along. Nothing here is sent anywhere: the file is made in the browser. */
+async function notesSummary(course, m) {
+  const rows = await chapterNotes.all(course.lookupId).catch(() => []);
+  if (!rows.length) return null;
+  const download = () => {
+    const text = notesText(m.title ?? m.book_id, rows.map((r) => ({ title: m.toc.find((c) => c.chapter === r.chapter)?.title ?? String(r.chapter), notes: r.notes })));
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    h('a', { href: url, download: `${m.book_id}-notes.md` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  return [h('h2', {}, S.notes), h('p', { class: 'muted' }, deviceMode.get() === 'shared' ? S.notesWhereShared : S.notesWhere),
+    h('div', { class: 'actions' }, h('button', { onclick: download }, S.downloadNotes))];
 }
 
 // ---- 5. Reader
@@ -270,16 +286,18 @@ async function chapter(course, n) {
   } }, S.markDone);
   if (course.completed.includes(n)) { markBtn.disabled = true; status.textContent = S.markedDone; }
   const idx = m.toc.findIndex((c) => c.chapter === n);
+  const annotations = annotator(view.frame, { get: () => chapterNotes.get(course.lookupId, course.book, n), put: (list) => chapterNotes.put(course.lookupId, course.book, n, list) });
   mount(header(course), h('main', { class: 'reader' },
     h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, `← ${m.title ?? m.book_id}`),
       h('span', { class: 'attribution' }, ' · ', m.attribution, m.free_url ? [' · ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null)),
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
+    annotations.tools,
     sizedFrame(view.frame, view.clips.length > 0 && narrationPlayer(view.frame, view.clips, (path) => verifiedFile(m, path))),
     h('div', { class: 'actions' }, markBtn,
       checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
       idx < m.toc.length - 1 && h('button', { onclick: () => chapter(course, m.toc[idx + 1].chapter) }, 'Next →')),
-    status));
+    status, annotations.list));
 }
 
 // ---- 6. Comprehension check: a scoring package, run by a scorer in a sandboxed frame like a vendor
@@ -388,7 +406,12 @@ async function settings(course) {
       h('div', { class: 'actions' }, h('button', { class: 'primary', type: 'submit' }, S.save))),
     h('p', { class: 'muted' }, deviceMode.get() === 'shared' ? S.deviceSharedNote : ''),
     h('div', { class: 'actions danger' },
-      course && h('button', { onclick: async () => { await courses.remove(course.lookupId); home(); } }, S.removeCourse),
+      course && h('button', { onclick: async () => {
+        if ((await chapterNotes.all(course.lookupId).catch(() => [])).length && !confirm(S.notesWillGo)) return;
+        await chapterNotes.remove(course.lookupId);
+        await courses.remove(course.lookupId);
+        home();
+      } }, S.removeCourse),
       h('button', { onclick: async () => { await forgetEverything(); location.replace('/'); } }, S.notYou))));
 }
 
