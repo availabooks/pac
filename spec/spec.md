@@ -15,13 +15,13 @@ PAC (Protocol for Accountless Coursework) lets universities assign textbooks, re
 
 ## Overview
 
-A university issues each student a secret course code. The student reads, takes comprehension checks and takes vendor assessments in an account-free course mode run by a certified operator. Results flow back to the university as an encrypted public feed that only the university can read.
+A university issues each student a secret course code. The student reads, takes comprehension checks and takes vendor assessments in an account-free course mode run by a certified operator. The book's files come from its publisher, and course mode puts graded assessments from one or more vendors into the chapters. Results flow back to the university as an encrypted public feed that only the university can read.
 
 ### Goals
 
 - Students use course materials with no operator account, and no name, email or student ID is ever sent to the operator.
 - The university is the only party that can link a course code to a student.
-- Content publishers never learn that any reader is enrolled in any course.
+- Content publishers never learn who is enrolled in any course. A publisher that serves its own books to course mode can see, for a moment, that a network address loaded a course file; it keeps no record of it and gets nothing that names a student, course, university or operator account (Content hosts).
 - Assessment vendors never learn who a student is, and cannot link one student's assessments to each other.
 - No party outside the university sees both which profile did the work and how well it was done, even when an operator writes its own assessments.
 - Results are tamper-evident: the university can verify that each score came from the named vendor or scorer, unchanged.
@@ -36,7 +36,7 @@ A university issues each student a secret course code. The student reads, takes 
 
 ### Design principles
 
-1. **Knowledge is split by party.** No single party outside the university holds both identity and activity.
+1. **Knowledge is split by party.** No single party outside the university holds both identity and activity. The student's browser joins what each party sends: the book from its publisher, the coursework from the operator, and each assessment from its vendor or scorer.
 2. **The code is the account.** A secret course code, issued by the university, stands in for login, keys and identity.
 3. **Secrets stay in the browser.** The code travels in the URL fragment and is never sent to a server.
 4. **Stored data is unreadable to its host.** The operator stores events and results encrypted to keys only code holders can derive.
@@ -50,10 +50,11 @@ The university is the only party that ever holds identity and activity together.
 | --- | --- | --- | --- |
 | Student | Reads, takes checks and assessments | Their code, code words, progress, scores | Nothing withheld |
 | University (with university connector) | Buys seats; through its connector, issues codes, launches course mode, pulls and decrypts the feed, writes grades | Code-to-student mapping; decrypted analytics and results | Nothing withheld |
-| Operator | Runs course mode, sells seats, verifies tokens, issues vendor authorizations, relays vendor traffic, publishes the feed; never scores | Anonymous profiles (lookup ID and public keys); event timing; transient network addresses; which institutions bought seats | Student identity; which university a profile belongs to; stored event and result contents; answers and scores, including for its own assessments and comprehension checks |
+| Operator | Runs course mode, sells seats (unless the publisher sells them), verifies tokens, issues vendor authorizations, relays vendor traffic, publishes the feed; never scores | Anonymous profiles (lookup ID and public keys); event timing; transient network addresses; which institutions bought seats | Student identity; which university a profile belongs to; stored event and result contents; answers and scores, including for its own assessments and comprehension checks |
 | Assessment vendor | Delivers and scores its own assessments, or writes scoring packages for a scorer to run | Scoring its own: per-assessment public key, answers, scores; network address only if loaded directly. Using a scorer: usage counts, and item statistics over at least 20 results | Student identity; lookup ID; links between one student's assessments |
 | Scorer | Runs vendors' and operators' scoring packages, shows their items, seals and signs the results | Per-assessment public key, answers, scores; network address | Student identity; lookup ID; which university a profile belongs to; links between one student's assessments |
-| Content publisher | Publishes books and signed release bundles; licenses content to operators; in phase 2, may sign enrollment licenses | Its own readers; which operators it licenses, and how many enrollments | That any reader is enrolled in any course; codes; results |
+| Content publisher | Publishes books as signed release bundles and serves their files to course mode; licenses content to operators; may approve assessment packages for its own books; in phase 2, may sign and sell enrollment licenses | Its own readers; which operators it licenses, and how many enrollments; transient network addresses of course readers, with the file each request asks for | Who is enrolled in any course; which of its own reader accounts belong to students in a course; codes; assessments taken; results |
+| Payment company | Takes students' payments for enrollment licenses and passes the money to the publisher | Who bought a license, and when | Course; university; codes; profiles; reading; assessments; results |
 | Steward | Maintains this specification, certifies operators and connectors, runs the shared registries | Certified operators, connectors and vendors | Codes, profiles and results |
 
 Availabooks is both the steward and the first content publisher. The roles are kept separate in this specification. An operator may also be a vendor, writing assessments and comprehension checks for its own courses, but then a scorer that is not the operator scores them (P8). Every flow outside the university carries only codes, public keys or ciphertext.
@@ -72,7 +73,7 @@ The protocol guarantees that identity and course activity are never held togethe
 - **P4 Cross-assessment unlinkability.** A vendor or scorer cannot tell that two assessments were taken by the same student.
 - **P5 Payment unlinkability.** Seat tokens are blind-signed, so the operator cannot tell which purchase a profile came from.
 - **P6 Result integrity.** Every result is signed by its vendor or its scorer and verified by the university.
-- **P7 Organizational separation.** Content publishers and operators are separate organizations on separate infrastructure with no shared logs.
+- **P7 Organizational separation.** Content publishers and operators are separate organizations on separate infrastructure with no shared logs. A publisher's content host is also separate from its own reading site.
 - **P8 Scoring separation.** No organization scores work for profiles it operates. An operator never scores anything, and work an operator writes (its own assessments and its comprehension checks) is scored only by a scorer. A central scorer is a separate organization from every operator whose students it scores, on separate infrastructure with no shared logs, and is audited like an operator. Vendors that are not operators may score their own assessments. Practice marked in the student's own browser is not scoring (Practice).
 
 ### Threat model
@@ -82,6 +83,10 @@ The protocol guarantees that identity and course activity are never held togethe
 | Public reads the open feed | Ciphertext only, under unguessable lookup IDs |
 | Operator reads stored data | Data encrypted to public keys; the operator holds no private keys |
 | Operator links traffic to publisher reader accounts | Separate organization, domain and infrastructure; no shared logs or analytics |
+| Publisher links course reading to its reader accounts, or to records in the public feed | Content host on its own registrable domain, with no cookies, accounts or request logs, apart from the reading site; yearly independent audit. This rests on the publisher keeping the rules, not on the design (Residual trust) |
+| Publisher that sells licenses links a buyer to coursework | Licenses are blind-signed; students pay a separate payment company, which passes on no buyer details; the license stays with the university's connector |
+| Someone claims an approval an assessment does not have | Approvals are signed by the publisher, name one exact package, and are checked by the client and connector in the registry |
+| Publisher or its content host alters a chapter | The client checks every file against the signed manifest, which it gets from the operator |
 | Vendor links assessments to one student | Fresh per-assessment keys; no lookup ID sent to the vendor |
 | Operator forges or alters scores | Vendor or scorer signatures verified by the university against the public key registry |
 | Operator writes its own assessments and links scores to profiles | Scored only by a separate scorer (P8); the operator never sees answers or scores; connectors reject results for an operator's own vendor IDs that a scorer did not sign |
@@ -100,7 +105,9 @@ The protocol guarantees that identity and course activity are never held togethe
 - A scorer sees answers and scores in plaintext at the moment of scoring, and the student's network address, but does not retain them. A scorer used for many assessments sees many students' addresses, so its logs follow the operator logging rules.
 - A scorer holds vendors' scoring packages, including answer keys. Scorer terms and audits protect them.
 - The operator sees network addresses transiently for rate limiting.
-- The operator serves book files, so at the moment of each request it can see which chapter, and which narration clip, went to a network address. Clips are fetched one at a time, so they show the pace of listening, not just that a chapter was opened. The requests name no profile, and the logging rules forbid keeping them with an address.
+- Whoever serves book files (the publisher's content host or, for a publisher without one, the operator) can see, at the moment of each request, which chapter and which narration clip went to a network address. Clips are fetched one at a time, so they show the pace of listening, not just that a chapter was opened. The requests name no profile, and the logging rules forbid keeping them with an address.
+- A publisher's content host serves only course mode, so a request to it shows that someone at that address is reading in a course. The browser also names the operator in the request's `Origin` header, which the page cannot suppress. Matching those addresses with the visitors to the publisher's own site would link reader accounts to courses. Only the content host rules and their audit prevent this. When the steward is also a publisher, the audit matters most, because the steward would be checking itself.
+- Where students buy their own licenses, the payment company and its payment processor know that a named person bought course access. The time and network address of the purchase could be matched with reading or coursework if they pooled records with the publisher or operator. The separation, no-logs and audit rules prevent this, not the design.
 - The university must trust that the deployed client matches the published source. Client integrity measures and client pinning make this checkable.
 - A content publisher must trust that universities run connectors that check enrollment licenses. A university that colludes with its operator, or runs an altered connector, could skip the check; the operator's license audit covers this (Paying content publishers).
 
@@ -110,7 +117,7 @@ The protocol guarantees that identity and course activity are never held togethe
 - The operator acts for the institution but holds no personally identifiable information, so it relies on de-identification under 34 CFR 99.31(b)(1).
 - Whether coded records held for an institution that holds the key count as education records is unsettled. The risk is low because nothing identifiable sits outside the university.
 - Universities obtain a short written no-re-identification commitment from their operator, and operators flow the same terms down to vendors.
-- Content publishers and the steward handle no education records.
+- Content publishers and the steward handle no education records. Whether the network addresses a content host briefly sees change this needs a lawyer's view (Open questions).
 
 ## Course codes and key derivation
 
@@ -202,9 +209,10 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 - Served only from the operator's course-mode origin, a registrable domain separate from any content publisher's, so cookies and storage are isolated by the browser.
 - No login, no account features, no links that pass a session to or from a publisher's site.
 - No third-party scripts, analytics, tag managers, ad pixels, error reporters or session-replay tools.
-- Strict Content Security Policy: `connect-src` limited to the operator's API (and the OHTTP relay, if used); vendor content only in cross-origin iframes. A client that plays narration also needs `media-src blob:`, and allows no other media source.
+- Strict Content Security Policy: `connect-src` limited to the operator's API (and the OHTTP relay, if used) and the registered content hosts of the publishers whose books it offers; vendor content only in cross-origin iframes. A client that plays narration also needs `media-src blob:`, and allows no other media source.
 - `Referrer-Policy: no-referrer` on every page.
-- All book content is served from the operator's own mirror of signed publisher release bundles, never loaded from a publisher's site. The client checks every file's hash against the signed manifest before displaying it.
+- Book files come from the publisher's content host (Content hosts) or, for a publisher without one, from the operator's mirror. They never come from the publisher's reading site. The client gets each book's signed manifest from the operator, checks the signature, and checks every file's hash against the manifest before displaying it.
+- Requests to a content host are plain `GET` requests for a file named by its hash. They carry no cookies, credentials, referrer, query or added headers, and nothing derived from the code, the profile or the student's use of the book. The client sends the content host nothing else.
 
 **Top-level only.** Course mode always runs as a top-level page. Connectors open it in a new tab or window, and the client sends `Content-Security-Policy: frame-ancestors 'none'` so no LMS or other site can frame it. Browsers partition storage in embedded frames, so a framed client would also lose its codes and display name between visits.
 
@@ -385,8 +393,11 @@ Vendors integrate once through the shared registries, receive no identity or loo
 
 ### Assessments in a reading
 
-An instructor may place a vendor's assessment at a point inside a chapter, so the student meets it while reading instead of as a separate item. Course mode shows it in the flow of the reading, in the book's own look where the vendor allows.
+An instructor may place graded assessments from one or more vendors at points inside a chapter, so the student meets them while reading instead of as separate items. Course mode, not the publisher, joins the two: it takes the chapter from the publisher's files and each assessment from its vendor or scorer, and shows them as one reading, in the book's own look where the vendor allows.
 
+- **Kept apart.** The publisher is never told that a chapter has assessments, which ones, or whether a student opened one. The client fetches the whole chapter when it opens, so opening an assessment sends the content host no request. Vendors are not told which book or chapter their assessment appears in, beyond what the assessment itself makes plain.
+- **Marked as the vendor's.** Each assessment shows its vendor's name and is visibly separate from the book's text, which stays exactly as signed.
+- **Approved or not.** An assessment with a valid approval for the book and edition shows "Approved by the author and <publisher>" (Assessment approvals). Others are shown without one.
 - **Placing.** A reading placement for one chapter may carry embedded assessments (`pac_embeds`, Placement parameters). Each names a vendor, an assessment, a point in the chapter, and how it is graded. Like any placement, it holds no code, student data or operator address.
 - **Points.** A point is the `id` of an element that is a child of the chapter's `body` in the signed bundle, and the assessment appears after that element; `end` means after the chapter's last element. The operator's catalog lists the points each chapter offers as `{ id, label }`, the label taken from the element's text (such as a section heading), so the Deep Linking picker can offer "after 3.2 Pond edges". Publishers should give headings and sections IDs that stay the same from edition to edition.
 - **Showing.** The client splits the chapter after each point used and shows the parts in consecutive frames under the same rules (Chapter display), with each assessment between them. Narration plays across the parts in order. A point the edition shown does not have puts its assessment at the end of the chapter.
@@ -395,6 +406,17 @@ An instructor may place a vendor's assessment at a point inside a chapter, so th
 - **Grading.** Each embedded assessment either counts toward the reading's grade or has its own gradebook column (University connector, Grades).
 - **Editions.** At the edition prompt, the connector checks each embedded assessment's point against the new edition in the catalog and lists any it cannot find, so the instructor can move them. Until then, those assessments show at the end of the chapter.
 - **The chapter's own check**, if it has one, stays at the end of the chapter (Comprehension checks).
+
+### Assessment approvals
+
+A publisher may approve an assessment for use with one of its books. An approval says that the book's author and its publisher both reviewed the assessment and think it suits the book. It is optional: an assessment without one may still be placed anywhere.
+
+- **One exact package.** An approval covers one scoring package, by package ID, for one book and the editions it names. A changed package has a new ID and needs a new approval, and so does a new edition. An assessment its vendor scores itself cannot be approved, because its questions could change afterwards.
+- **In the registry.** An approval is an `assessment_approval` entry, signed by the publisher and countersigned by the steward, who checks only that the entry is well formed and the key is the publisher's. A publisher approves packages for its own books only.
+- **Checked, not claimed.** The client shows an approval only when it finds a valid entry in the registry whose publisher signed the book being shown and whose package is the one in the authorization. Connectors check the same way in the Deep Linking picker and list approved assessments first. No operator or vendor may claim or imply an approval the registry does not show.
+- **Withdrawing.** The publisher may withdraw an approval at any time (Registry log format). The assessment keeps working; only the mark goes away.
+- **Fair review.** The publisher publishes its criteria, uses the same process for every vendor, charges any fee for the review and not for the outcome, and lets no one with a stake in the vendor decide. It keeps the author's consent on file. Reviewers see answer keys under the same confidentiality terms as a scorer.
+- **Not certification.** An approval is a publisher's view of one assessment. It is separate from the steward's certification of operators, connectors and scorers, and has no effect on scoring or privacy.
 
 ### Registries
 
@@ -412,12 +434,13 @@ An instructor may place a vendor's assessment at a point inside a chapter, so th
 - **Entries.** Each entry is canonical JSON `{ entry, subject_sig, steward_sig }`. The `entry` has `type`, `id`, `public_key`, `key_id` and `valid_from`, plus fields for its type:
   - `vendor_key`: `vendor_id`, `name`, `origin` (option A frames load `<origin>/pac/v1/frame`), and optionally `item_api_url` and `ohttp_config_url`.
   - `operator`: `operator_id`, `name`, `course_mode_origin`, `feed_endpoint`, `client_manifest_url`, optionally `catalog_url`, and in phase 2 `token_issuer_key`.
-  - `publisher_key`: `publisher_id` and `name`.
+  - `publisher_key`: `publisher_id`, `name`, and optionally `content_origin`, the HTTPS origin of the publisher's content host. Clients load that publisher's files from no other publisher address.
   - `license_key` (phase 2): `publisher_id`, `license_public_key` (the publisher's RSA key for blind-signing enrollment licenses), `license_key_id` (its SHA-256, in hex) and `valid_until`. Its `public_key` and `key_id` are the publisher's registered key, which makes `subject_sig`. A revocation names its `license_key_id`.
   - `scorer`: `scorer_id`, `name`, `origin` (scorer frames load `<origin>/pac/v1/frame`) and `kind` (`central`, `enclave` or `university`); `public_key` is its result-signing key. An enclave scorer adds `measurement`, the hash of its attested build.
   - `scoring_package`: `vendor_id`, `assessment_id`, `package` (the package ID), `scorers` (the scorer IDs allowed to run it) and `services` (outside services it uses; empty in protocol v1). Its `public_key` and `key_id` are the vendor's registered key, which makes `subject_sig`; its `id` is `scoring_package:<vendor-id>:<first 16 characters of the package ID>`. It is valid while that vendor key is valid.
+  - `assessment_approval`: `publisher_id`, `book_id`, `editions`, `vendor_id`, `assessment_id`, `package` and `approved_by`, which is exactly `["author", "publisher"]`. Its `public_key` and `key_id` are the publisher's registered key, which makes `subject_sig`; its `id` is `assessment_approval:<publisher-id>:<book-id>:<first 16 characters of the package ID>:<valid_from>`. It is valid while that publisher key and the scoring package are.
   - `vendor_key` entries may add `operator_id`, naming the operator that runs the vendor. Results for such a vendor count only if a scorer signed them (P8).
-  - `revocation`: `revoked_key_id`, `revoked_from` and `reason`. To withdraw one scoring package, `revoked_key_id` is its package ID. A revocation is the steward's statement: its `public_key` and `key_id` are the steward's, both signatures are made with the steward's key, and verifiers check only `steward_sig`.
+  - `revocation`: `revoked_key_id`, `revoked_from` and `reason`. To withdraw one scoring package, `revoked_key_id` is its package ID; to withdraw one approval, it is the approval's `id`. A revocation is the steward's statement: its `public_key` and `key_id` are the steward's, both signatures are made with the steward's key, and verifiers check only `steward_sig`.
 - **Signatures.** `subject_sig` is made with the key being registered, proving its holder controls it. `steward_sig` is made with the steward's registry key. Both are Ed25519 over the canonical bytes of `entry`.
 - **Verification.** Verifiers keep the last checkpoint they accepted and accept a newer one only if it extends it: either by a consistency proof, or, since the registry is small, by downloading every entry bundle and recomputing the root. A key is valid for a record when the record's date falls on or after the key's `valid_from` and before any `revoked_from`.
 - **Mirrors and the list form.** The operator mirrors the log at `GET /registry/log/…`. The steward may also sign the same entries as one list, `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`, served at `GET /registry/vendors`; verifiers refuse a list whose `issued` date is older than the last they accepted.
@@ -536,7 +559,7 @@ Each operator publishes all profile data as ciphertext through an open API, and 
 
 ## Seats and blind tokens
 
-Universities prepay per seat. Operators never bill by usage, because usage billing would link profiles to institutions. Prices are each operator's own.
+Universities prepay per seat. Operators never bill by usage, because usage billing would link profiles to institutions. Prices are set by whoever sells the seats: the operator, or a publisher that sells access itself (Access sold by the publisher).
 
 ### Phase 1: ungated course mode
 
@@ -577,6 +600,21 @@ Requirements:
 - **Batches hide the buyer.** Operators combine purchases before passing them on, at most once a day, and never tell the publisher which universities or how many purchases a batch holds.
 - **Running enrollments are never cut off.** An enrollment that has its license keeps working through the term, whatever happens later between operator and publisher.
 - **Topping up.** License fees are not refundable, because checking a refund would show the publisher unused licenses university by university. Universities buy for the enrollment they are sure of and top up as students arrive. The connector warns when few licenses are left.
+
+### Access sold by the publisher
+
+A publisher may sell its enrollment licenses itself, to universities and to students, instead of charging the operator for them. A license sold this way is called an access pass. It is the same blind-signed token, checked the same way.
+
+- **Not a course code.** A pass proves payment. It is made by the university's connector and signed by the publisher. A course code opens a student's record, and only the university ever issues one. No seller makes, asks for, stores or sees a course code.
+- **Pays for coursework, not the book.** A pass covers assessments and course tools. Where a publisher offers a book free, the sales page says so.
+- **Universities.** The connector blinds a batch of passes and sends them to the publisher's signing endpoint; the publisher invoices the university for the number it signed. The publisher knows which universities bought how many, and cannot recognize a pass or a student.
+- **Students.** When an enrollment has no pass, the connector offers the student a "Buy access" page. The connector opens it with the blinded pass and nothing else: no name, course, university, course code or referrer. After payment the signed pass returns to the connector, which unblinds it, checks it and assigns it. Neither the finished pass nor its number is shown to the seller, the operator or a vendor.
+- **Separate payment company.** A publisher never takes a student's payment itself, because a payment account shows its owner who paid. A payment company takes the payment on its own account and sends the publisher only totals. It shares no staff, systems or logs with the publisher or any operator, gives no one buyer details except as the law requires, and handles receipts, refunds, disputes and sales tax. It learns that a person bought access, and nothing about their course.
+- **What a purchase can prove.** Anyone can make a purchase and see what the page asks for and sends. A purchase cannot show what the publisher sees in its own account, so the yearly audit covers the payment company's and the publisher's payment accounts too.
+- **Paying for coursework.** The publisher pays operators and vendors from totals, never per student.
+- **Schools can always pay.** A university may buy passes for any or all of its students, so no student has to give a payment company their name.
+
+Student sales wait for blind signing (phase 2). In phase 1, a publisher may sell to universities by invoice only.
 
 ### Refunds and reporting
 
@@ -636,7 +674,7 @@ Adding an operator means adding a profile. No connector code changes.
 
 **Verifiable properties.**
 
-- **No uploads outside the university.** Apart from calls to the university's own LMS (signing keys, access tokens and grade posting), the connector's only outbound traffic is downloading public data: the configured operators' feeds and client manifests, the signed release manifests of the books placed in courses, and the steward's registry. In phase 2 it also sends blinded tokens, which carry no student or course data, to the operator's seat-purchase endpoint; it never contacts a publisher. Universities can enforce this with egress rules and confirm it in network logs.
+- **No uploads outside the university.** Apart from calls to the university's own LMS (signing keys, access tokens and grade posting), the connector's only outbound traffic is downloading public data: the configured operators' feeds and client manifests, the signed release manifests of the books placed in courses, and the steward's registry. In phase 2 it also sends blinded tokens, which carry no student or course data, to the operator's seat-purchase endpoint or, where the publisher sells access itself, to the publisher's signing endpoint. That is the only time it contacts a publisher. Universities can enforce this with egress rules and confirm it in network logs.
 - **Reproducible builds.** Releases are open source with published hashes, so a deployment can be matched to the reviewed source.
 - **Client pinning.** The connector can pin a hash of the course-mode client release. It refuses to redirect students to a client version that does not match the published reproducible build. It fetches the client release manifest again at least every 15 minutes, and at once when its cached copy disagrees with the pin.
 - **Data minimization.** It requests no LTI scopes beyond launch, Deep Linking and grade services. It does not request roster access (NRPS) or personal fields it does not need.
@@ -659,7 +697,7 @@ Adding an operator means adding a profile. No connector code changes.
 **Connector conformance profile.** Every connector, however it is hosted, must meet this profile to be certified. Universities then approve a conformance claim rather than a specific product.
 
 - **Test vectors.** Passes the specification's test vectors for code generation, key derivation, code words, feed decryption and signature verification.
-- **Limited outbound traffic.** Apart from the university's own LMS, outbound traffic is limited to operators' results feeds, client release manifests and book release manifests, in phase 2 their seat-purchase endpoints, and the steward's registry. Telemetry and error reports contain no codes, lookup IDs, keys or results.
+- **Limited outbound traffic.** Apart from the university's own LMS, outbound traffic is limited to operators' results feeds, client release manifests and book release manifests, in phase 2 their seat-purchase endpoints and publishers' signing endpoints, and the steward's registry. Telemetry and error reports contain no codes, lookup IDs, keys or results.
 - **No identity to operators or vendors.** Launch, identity and course data never go to any operator or vendor. The redirect carries the code only in the URL fragment, with `Referrer-Policy: no-referrer`.
 - **Minimal LTI scopes.** Requests only launch, Deep Linking and Assignment and Grade Services. Requests no roster access (NRPS) and no optional personal claims.
 - **Analytics exclusion.** Codes, lookup IDs, derived keys and item-level results stay out of analytics, data warehouses, export products and AI training. Only final scores written to the gradebook join the LMS's normal data.
@@ -706,7 +744,7 @@ No other PAC data goes in custom parameters, and never a code, lookup ID or oper
 
 - Generate, blind, submit and unblind seat tokens; store unblinded tokens until distributed.
 - Present unused seat tokens for refund at term end.
-- Generate, blind, submit, unblind and verify enrollment licenses, and record which enrollment each is assigned to. The standalone token service does the same, so universities without the connector also refuse unlicensed enrollments.
+- Generate, blind, submit, unblind and verify enrollment licenses, and record which enrollment each is assigned to. The standalone token service does the same, so universities without the connector also refuse unlicensed enrollments. Where the publisher sells access itself, send the blinded licenses to it, or open its "Buy access" page for the student.
 
 ### Student rights and policy
 
@@ -782,19 +820,19 @@ No operator may require a hub, for any course or any graded work. This was weigh
 
 ## Content publishers
 
-A content publisher licenses books to operators. Nothing a publisher runs may observe or link course activity.
+A content publisher licenses books to operators and serves the books' files to course mode. It may not record course reading, or link it to anything.
 
 ### Signed release bundles
 
-Publishers deliver content to operators only as signed release bundles, which operators mirror and serve from their own hosting. Course-mode pages never load books, images, audio or fonts from a publisher-controlled host.
+Publishers deliver content only as signed release bundles. The operator serves the small signed manifest, and the student's browser loads the files it lists from the publisher's content host. A publisher that runs no content host lets operators mirror its bundles and serve the files instead.
 
 - **Content-addressed.** Every file is named by its SHA-256 hash. A manifest lists the book ID, edition, each file's path and hash, and the license terms.
 - **Signed.** The publisher signs each manifest with an Ed25519 release key. The public key is published on the publisher's site and in the steward's registry, and key rotations go in an append-only log.
-- **Bulk transfer only.** Operators pull whole releases through an authenticated feed or object-storage sync. Per-reader requests never reach the publisher, so it learns only that an operator downloaded a given edition.
+- **Releases to operators.** Operators pull each release's manifest and signature, and any files they need to build their catalog (such as the points where an assessment may be placed), through an authenticated feed or object-storage sync. Where the operator mirrors, it pulls whole releases, and per-reader requests never reach the publisher.
 - **Immutable editions.** A published release never changes. Corrections ship as a new point release. Courses pin an edition for the term, and LMS placements name that edition. An operator may tell students a newer edition exists but never switches editions in the middle of a term.
 - **Stable identifiers.** Publishers keep a stable book ID and edition scheme so placements and assessments point to the right edition.
-- **Verified in the client.** The course-mode client checks each file against the signed manifest and refuses to display anything that fails. This stops the operator, its CDN, or an attacker from altering the text.
-- **Costs stay with the operator.** Operators pay all hosting, CDN and bandwidth costs for course mode, so a nonprofit publisher does not subsidize a for-profit operator.
+- **Verified in the client.** The course-mode client checks each file against the signed manifest and refuses to display anything that fails. This stops the publisher's host, the operator, a CDN or an attacker from altering the text of a published edition.
+- **Costs.** A publisher that runs a content host pays to run it and may recover the cost in what it charges operators, so a nonprofit publisher does not subsidize a for-profit operator. Charges never depend on counting requests. An operator that mirrors pays its own hosting.
 
 **Manifest format.**
 
@@ -811,10 +849,23 @@ Publishers deliver content to operators only as signed release bundles, which op
 - A clip reads the text of its element. It may also speak a label the page adds with CSS (such as "Note:") or describe an image, but it never carries course content that is missing from the text.
 - Changing a clip changes the release, so a corrected recording ships as a new edition, like any other correction.
 
+### Content hosts
+
+A content host serves a publisher's files to course mode and does nothing else.
+
+- **Its own domain.** It runs on a registrable domain separate from the publisher's reading site and accounts, such as `<publisher>-content.org`, so no cookie of the publisher's can reach it. The publisher registers it as `content_origin`.
+- **Files only.** It answers `GET /files/<sha256>` with the file's exact bytes and its `media_type`, and nothing else. It has no pages, scripts, accounts or other endpoints.
+- **Same answer for everyone.** Files are public. The host does not vary its answer by the request's origin, address, cookies or other headers, and sends `Access-Control-Allow-Origin: *`. It cannot limit files to licensed operators; the license and the operator registry do that.
+- **No cookies, no logs.** It sets and reads no cookies. It writes no record of any request: no address, `Origin`, file, time or browser, including in its CDN, firewall and load balancer. Rate limiting uses addresses in memory only. It may keep one daily total of bytes and errors for the whole host, never by book, chapter, clip or operator, because a total for a little-used book could describe one class.
+- **Separate systems.** It shares no logs, analytics or monitoring with the publisher's reading site. No one combines what it sees with reader accounts or with an operator's feed.
+- **Not a count.** Requests are never used to bill, to check a royalty or to report on use.
+- **Availability.** Course reading depends on it, so the publisher publishes a service-level commitment. It keeps serving every file of an edition until the end of any term in which a course may be using it, even if the operator's license ends or the title is withdrawn, unless a court order or rights claim prevents it.
+- **Audit.** An independent auditor checks these rules before a content host is registered and every year after, and publishes a summary. When the steward is the publisher, it may not choose an auditor that depends on it for other work. A failed audit removes `content_origin` from the registry.
+
 ### Separation from course activity
 
-- Publishers do not accept, store or look up course codes, seat tokens, lookup IDs or code words anywhere on their sites.
-- Publishers do not offer "take the quiz" buttons, embedded assessments or course features inside their own readers.
+- Publishers do not accept, store or look up course codes, seat tokens, lookup IDs or code words anywhere on their sites or content hosts.
+- Publishers do not offer "take the quiz" buttons, embedded assessments or course features inside their own readers. Graded assessments appear in a book only in an operator's course mode (Assessments in a reading).
 - No shared cookies, analytics, tag managers, CDN logging pipelines or ad pixels between publishers and operators.
 - Publishers receive no per-profile, per-code or per-redemption data from operators; royalty reports are aggregate. A publisher may count new profiles in an operator's public feed only as Paying content publishers allows, and may sign blinded enrollment licenses, which it cannot link to a university, code or student.
 - Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session.
@@ -826,7 +877,7 @@ Publishers deliver content to operators only as signed release bundles, which op
 How much a publisher charges is between it and the operator. This section covers how a publisher can check the count without learning who is enrolled.
 
 - **Phase 1: reports, feed count and audit.** The operator reports aggregate counts. The publisher compares them with the number of `profile` records in the operator's public feed, and an independent auditor checks them against the operator's sales records.
-- **Phase 2: enrollment licenses.** The publisher signs, and charges for, one license per enrollment (Enrollment licenses). The number signed is the bill. The feed count and audit continue as a backstop.
+- **Phase 2: enrollment licenses.** The publisher signs, and charges the operator for, one license per enrollment (Enrollment licenses), or sells the licenses itself (Access sold by the publisher). The number signed is the bill. The feed count and audit continue as a backstop.
 
 **Feed count.**
 
@@ -839,8 +890,20 @@ How much a publisher charges is between it and the operator. This section covers
 
 ### Rejected alternatives
 
-- **Serving directly from the publisher's site.** Browsers send the operator's `Origin` header on cross-origin fetches, and the page cannot suppress it. Together with IP addresses and request timing, that would let the publisher tell course-mode reading apart from ordinary reading. It could then link reader accounts to course enrollment, or line up fetch timing with events in the results feed. The only protection would be a promise not to log.
-- **A shared, cookie-free content domain** (e.g. `content.<publisher-domain>` on a third-party CDN). This is better than direct serving, but readers' IP addresses still reach the publisher or its CDN, and privacy rests on a logging policy rather than on the architecture. It is not used.
+- **Serving directly from the publisher's reading site.** Browsers send the operator's `Origin` header on cross-origin fetches, and the page cannot suppress it. Together with IP addresses and request timing, that would let the publisher tell course-mode reading apart from ordinary reading. It could then link reader accounts to course enrollment, or line up fetch timing with events in the results feed. The only protection would be a promise not to log.
+
+- **Relaying book files through the operator.** The operator would pass each request to the content host without the student's address. The publisher would then never see a course reader, but the operator would see chapter requests and coursework activity together, which splitting them avoids. Every file would also cross the operator's servers.
+
+### Reconsidered: a separate content host
+
+Until December 2026 this specification also rejected a cookie-free content domain, because readers' network addresses still reach the publisher or its CDN, and privacy then rests on a logging policy rather than on the architecture. That is still true. It is now the way publishers serve course mode, for these reasons:
+
+- The publisher controls its own text: one copy, always the edition it signed.
+- Operators do not need the right, or the hosting, to republish whole books. What they add is assessments and course tools.
+- It splits what each server can see. The content host sees an address asking for book files, and no profile, coursework or score. The operator sees a profile and when it is active, and not which chapter files its address loads. The two meet only in the student's browser.
+
+What is given up: before, a publisher could not see course reading at all. Now it could, and must be trusted and audited not to record it. The rules in Content hosts, stricter than the earlier idea, narrow that risk without removing it.
+
 
 ## Operator requirements
 
@@ -851,7 +914,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 - Course-mode endpoints do not write IP addresses to logs; rate limiting uses addresses in memory only.
 - Where a log needs an address (e.g. abuse investigation), truncate it (/24 for IPv4, /48 for IPv6) and keep it no longer than 7 days.
 - Configure CDN, WAF and load-balancer logging to the same rules.
-- Requests for narration clips are not logged one by one, even without an address. An operator may keep daily totals for each book.
+- Where the operator serves book files, requests for narration clips are not logged one by one, even without an address. An operator may keep daily totals for each book.
 - Course-mode logs are a separate pipeline with separate retention, never joined with any other dataset.
 - No browser fingerprinting or device-ID libraries anywhere.
 
@@ -874,7 +937,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 
 ### Availability and portability
 
-- A published service-level commitment, since reading and all assessments depend on the operator.
+- A published service-level commitment, since course mode and all assessments depend on the operator. Reading also depends on each publisher's content host.
 - Feed and vendor API formats follow this specification exactly, so another certified operator can take over.
 - After a university leaves, the operator keeps serving its feed until the published profile expiry date.
 
@@ -906,6 +969,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Own and operate a certification mark for conforming operators, currently "Availabooks Certified Course Platform".
 - Publish the certification requirements: conformance to this specification, the operator requirements above, separate infrastructure from any publisher, and an annual independent privacy audit.
 - Certify university connector implementations (self-hosted releases, LMS-bundled modules and consortium-run services) against the connector conformance profile.
+- Register a publisher's content host only after its independent audit, and remove it when an audit fails (Content hosts).
 - Certify scorers against the scorer obligations and P8, with an independent audit every year, and register their keys and the scoring packages vendors submit.
 - Grant, review and withdraw certification; any qualifying operator may apply. Withdrawals are recorded as revocations in the registry log.
 - Set certification fees to cover audit and administration costs.
@@ -920,12 +984,21 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Will LMS providers bundle a conforming connector, given that PAC routes assessments to outside vendors that may compete with their own marketplaces? Which provider should be approached first?
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
 - Enrollment licenses: how should unassigned licenses be treated when a publisher replaces its license key, and how large must a batch be to hide which university bought it?
+- Settled December 29, 2026: book files go straight from the publisher's content host to the student's browser, not through the operator as a relay, so no server sees both the reading and the coursework (Reconsidered: a separate content host).
+- Settled December 29, 2026: publishers may approve assessment packages for their books. Approval is optional and shown as a mark; it is not required to place an assessment (Assessment approvals).
+- Settled December 29, 2026: a publisher may sell access to universities and to students. Students pay a separate payment company, so the publisher never receives their details (Access sold by the publisher).
+- Who may be the payment company, how is its independence checked, and does the payment processor's account setup really show the publisher totals only? Test this before relying on it.
+- How are students refunded, when a refund must not reveal which pass was used, and a used pass should not be refundable?
+- How long may a new edition wait for its approvals to be reviewed again?
+- May an operator keep a checked copy of a book and use it only while the content host is down, so an outage does not stop a class before a deadline?
+- Do the network addresses a content host briefly sees change a publisher's position under FERPA or state student-privacy laws?
+- Can a book whose publisher does not offer it free use a content host, given that its files are public to anyone who knows their hashes? Until settled, such publishers let operators mirror.
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
 - Settled December 29, 2026: vendors may record audio for their own items, and clients play it as they play narration; no client reads items aloud with the browser's speech engine (Item API).
 - Should publishers be able to suggest points for assessments, or ship assessments in a bundle, as well as instructors placing them?
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
-- Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from the operator, but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
+- Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from whoever serves the files (at the time the operator, now the content host), but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
 - May a client import a file of notes that the student exported from the publisher's own site? The file would be read only in the browser and pass no session or account, but the rule against linking reader accounts to an operator names "import my notes" features, so it would need clearer wording.
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.
