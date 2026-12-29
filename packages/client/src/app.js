@@ -56,6 +56,8 @@ function fail(message) {
   mount(header(), h('main', {}, h('h1', {}, S.error), h('p', {}, message), h('p', {}, h('a', { href: '/' }, S.back))));
 }
 
+const bookError = (e) => (e.message === 'hash_mismatch' || e.code ? S.tampered : e.message === 'book_unreachable' ? S.bookUnreachable : S.offline);
+
 // ---- 2. First visit
 async function start() {
   if (!launch) return home();
@@ -216,7 +218,7 @@ async function courseView(course) {
   try {
     [m, cat] = await Promise.all([loadManifest(course.book, course.edition), api.catalog()]);
     course = await syncProgress(course);
-  } catch (e) { return fail(e.message === 'hash_mismatch' || e.code ? S.tampered : S.offline); }
+  } catch (e) { return fail(bookError(e)); }
   const entry = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition);
   mount(header(course), h('main', {},
     h('h1', {}, m.title ?? m.book_id),
@@ -273,7 +275,7 @@ async function chapter(course, n) {
     const t = m.toc.find((c) => c.chapter === n) ?? m.toc[0];
     n = t.chapter;
     view = await chapterFrame(m, n, t.title);
-  } catch (e) { return fail(e.message === 'hash_mismatch' || e.code ? S.tampered : S.offline); }
+  } catch (e) { return fail(bookError(e)); }
   const chk = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition)?.chapters.find((c) => c.chapter === n);
   const checkId = chk?.check_id && chk.check_vendor_id ? chk.check_id : null;
   const status = h('p', { role: 'status', class: 'status' });

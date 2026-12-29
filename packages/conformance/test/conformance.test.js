@@ -146,12 +146,14 @@ describe('client conformance (a fresh client build)', () => {
     execFileSync(process.execPath, [new URL('../../client/scripts/build.js', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')], {
       env: { ...process.env, OUT_DIR: out, OPERATOR_API: OPS, OPERATOR_KEY_FILE: join(dir, 'key.json'), SOURCE_COMMIT: 'a'.repeat(40), SOURCE_DATE_EPOCH: '0' }, stdio: 'ignore' });
     const caddy = readFileSync(new URL('../../../deploy/container/Caddyfile.example', import.meta.url), 'utf8');
-    const csp = caddy.match(/Content-Security-Policy "([^"]+)"/)[1].replace('https://pac-operator.example.org', OPS).replace(/ frame-src [^;]+;/, '');
+    const csp = caddy.match(/Content-Security-Policy "([^"]+)"/)[1].replace('https://pac-operator.example.org', OPS).replace(/ frame-src [^;]+;/, '').replace(/connect-src [^;]+/, `$& ${'https://book-content.test'}`);
     const headers = { 'content-security-policy': csp, 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' };
     const steward = core.newSigningKey();
-    const doc = await signList([], steward.secret, '2026-12-22');
+    const pub = core.newSigningKey(), HOST = 'https://book-content.test';
+    const doc = await signList([countersign(await makeEntry('publisher_key', pub.secret, { publisher_id: 'p', name: 'P', content_origin: HOST }, '2026-01-01'), steward.secret)], steward.secret, '2026-12-22');
+    await buildBundle(new URL('../../../examples/books/pond-life', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'), join(dir, 'books', 'pond-life', '1.0'), { publisherId: 'p', bookId: 'pond-life', edition: '1.0', published: '2026-12-22' });
     const operator = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: CLIENT,
-      clientManifestUrl: `${CLIENT}/.well-known/pac/client-release.json`, authSecret: opKey.secret, bundlesDir: '/nonexistent', checks: {}, registryDoc: () => doc });
+      clientManifestUrl: `${CLIENT}/.well-known/pac/client-release.json`, authSecret: opKey.secret, bundlesDir: join(dir, 'books'), checks: {}, registryDoc: () => doc });
     const client = async (req) => {
       const p = new URL(req.url).pathname;
       const f = join(out, p === '/' ? 'index.html' : p);
@@ -160,6 +162,9 @@ describe('client conformance (a fresh client build)', () => {
     const route = (u, init) => (new URL(u).origin === OPS ? operator : client)(new Request(u, init));
     const results = await checkClient(OPS, { fetch: route, stewardKey: steward.pub });
     expect(results.filter((r) => !r.ok)).toEqual([]);
+    const csps = async (from, to) => { const was = headers['content-security-policy']; headers['content-security-policy'] = was.replace(from, to);
+      const ids = (await checkClient(OPS, { fetch: route, stewardKey: steward.pub })).filter((r) => !r.ok).map((r) => r.id); headers['content-security-policy'] = was; return ids; };
+    expect(await csps(HOST, 'https://unlisted.test')).toEqual(['client.csp_connect', 'client.csp_content_hosts']);
     writeFileSync(join(out, 'styles.css'), 'body{}');
     const bad = await checkClient(OPS, { fetch: route, stewardKey: steward.pub });
     expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['client.files']);

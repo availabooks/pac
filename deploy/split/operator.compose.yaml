@@ -37,6 +37,7 @@ services:
       SCORER_HOST: ${SCORER_HOST:?set SCORER_HOST}
       # Other frame origins the client may load, such as universities' own scorers (space-separated).
       EXTRA_FRAME_SRC: ${EXTRA_FRAME_SRC:-}
+      CONTENT_ORIGINS: ${CONTENT_ORIGINS:-}
     volumes:
       - ./operator.Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-data:/data

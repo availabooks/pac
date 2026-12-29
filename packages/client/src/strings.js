@@ -78,5 +78,6 @@ export const S = {
   error: 'Something went wrong',
   badCode: 'This course link isn’t valid. Please open it again from your school’s learning system.',
   tampered: 'This book failed its integrity check, so it won’t be shown. Please try again later.',
+  bookUnreachable: 'This book’s pages can’t be reached right now. They come from its publisher. Please try again later. Your progress and scores are safe.',
   offline: 'Can’t reach the course service right now. Please try again.',
 };

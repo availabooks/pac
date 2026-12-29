@@ -15,6 +15,8 @@ export const SCORER_KINDS = ['central', 'enclave', 'university'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+// Operators copy hosts into their Content Security Policy, so a host may hold nothing that means something there.
+const ORIGIN = /^https:\/\/[a-z0-9.-]+(:\d+)?$/;
 const REQUIRED = {
   vendor_key: ['vendor_id', 'name', 'origin'],
   operator: ['operator_id', 'name', 'course_mode_origin', 'feed_endpoint'],
@@ -56,7 +58,9 @@ export function checkEntry(e) {
     if (e.id !== `scoring_package:${e.vendor_id}:${e.package.slice(0, 16)}`) throw new PacError('invalid_entry', 'id');
   }
   for (const f of ['origin', 'course_mode_origin', 'feed_endpoint', 'item_api_url', 'ohttp_config_url', 'client_manifest_url', 'catalog_url'])
-    if (e[f] !== undefined && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(e[f])) throw new PacError('invalid_entry', f);
+    if (e[f] !== undefined && !/^https:\/\/[^\s/;,'"]+(\/[^\s]*)?$/.test(e[f])) throw new PacError('invalid_entry', f);
+  // Clients add file paths to it themselves, so it is an origin only.
+  if (e.content_origin !== undefined && (e.type !== 'publisher_key' || !ORIGIN.test(e.content_origin))) throw new PacError('invalid_entry', 'content_origin');
   return e;
 }
 
@@ -139,6 +143,8 @@ function registryView(entries, issued, rejected) {
     if (!v.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== e.vendor_id) return undefined;
     return e;
   }
+  const publisher = (publisherId, date) => entries.filter((e) => e.type === 'publisher_key' && e.publisher_id === publisherId && validAt(e.key_id, date).ok)
+    .reduce((best, e) => (!best || e.valid_from >= best.valid_from ? e : best), undefined);
   return {
     issued, entries, rejected,
     entry: (kid) => byKey.get(kid),
@@ -156,6 +162,10 @@ function registryView(entries, issued, rejected) {
       && e.assessment_id === assessmentId && packageEntry(e.package, date)).sort((a, b) => (a.valid_from < b.valid_from ? 1 : -1)),
     /** P8: a vendor run by an operator. Its results count only when a scorer signed them. */
     operatedVendor: (vendorId) => entries.some((e) => e.type === 'vendor_key' && e.vendor_id === vendorId && e.operator_id),
+    /** The publisher's newest valid entry: its name and, if it has one, its content host. */
+    publisher,
+    /** Where a publisher's files come from, or undefined when operators mirror them (spec: Content hosts). */
+    contentOrigin: (publisherId, date) => publisher(publisherId, date)?.content_origin,
     publisherKeys: (date) => entries.filter((e) => e.type === 'publisher_key' && validAt(e.key_id, date).ok).map((e) => fromB64u(e.public_key)),
   };
 }

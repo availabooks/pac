@@ -5,7 +5,7 @@
  */
 import { checkFileHash, fromUtf8, verifyBundleManifest } from '@pacport/core';
 import { api } from './api.js';
-import { publisherKeys } from './registry.js';
+import { publisherKeys, publisherSource } from './registry.js';
 
 const manifests = new Map();
 
@@ -14,19 +14,22 @@ export async function loadManifest(book, edition) {
   if (!manifests.has(key)) {
     manifests.set(key, (async () => {
       const [bytes, sigBytes] = await Promise.all([api.bookFile(book, edition, 'manifest.json'), api.bookFile(book, edition, 'manifest.sig')]);
-      const m = await verifyBundleManifest(bytes, JSON.parse(fromUtf8(sigBytes)), await publisherKeys());
+      const sig = JSON.parse(fromUtf8(sigBytes));
+      const m = await verifyBundleManifest(bytes, sig, await publisherKeys());
       if (m.book_id !== book || m.edition !== edition) throw new Error('hash_mismatch');
-      return m;
+      return { ...m, ...(await publisherSource(m.publisher_id, sig.key_id)) };
     })());
     manifests.get(key).catch(() => manifests.delete(key));
   }
   return manifests.get(key);
 }
 
+/** A file of the book, from the publisher's content host if it has one, otherwise from the operator's mirror. */
 export async function verifiedFile(m, path) {
   const f = m.files.find((x) => x.path === path);
   if (!f) throw new Error('missing_file');
-  return { bytes: await checkFileHash(await api.bookFile(m.book_id, m.edition, `files/${f.sha256}`), f.sha256), type: f.media_type };
+  const bytes = m.contentOrigin ? await api.contentFile(m.contentOrigin, f.sha256) : await api.bookFile(m.book_id, m.edition, `files/${f.sha256}`);
+  return { bytes: await checkFileHash(bytes, f.sha256), type: f.media_type };
 }
 
 function dataUrl(bytes, type) {

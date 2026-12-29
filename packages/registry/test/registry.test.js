@@ -17,6 +17,17 @@ describe('registry list', async () => {
     expect(r.validAt(v.entry.key_id, '2025-12-31').reason).toBe('not_yet_valid');
     expect(r.operator('op', '2026-12-22').course_mode_origin).toBe('https://c.test');
   });
+  it('gives a publisher\'s content host from its newest valid entry, and takes only an https origin', async () => {
+    const [k1, k2] = [newSigningKey(), newSigningKey()];
+    const pub = async (k, from, origin) => countersign(await makeEntry('publisher_key', k.secret, { publisher_id: 'p', name: 'P', ...(origin ? { content_origin: origin } : {}) }, from), steward.secret);
+    const r = await openRegistry(await signList([await pub(k1, '2026-01-01', 'https://content.test'), await pub(k2, '2026-06-01')], steward.secret, '2026-12-22'), steward.pub);
+    expect(r.contentOrigin('p', '2026-05-31')).toBe('https://content.test');
+    expect(r.contentOrigin('p', '2026-06-01')).toBeUndefined();
+    expect(r.contentOrigin('q', '2026-05-31')).toBeUndefined();
+    for (const bad of ['http://content.test', 'https://content.test/', 'https://content.test/x', 'https://u@content.test', "https://content.test;script-src", 'https://a.test https://b.test'])
+      await expect(pub(k1, '2026-01-01', bad)).rejects.toThrow(/content_origin/);
+    await expect(makeEntry('vendor_key', k1.secret, { vendor_id: 'v', name: 'V', origin: 'https://v.test', content_origin: 'https://content.test' }, '2026-01-01')).rejects.toThrow(/content_origin/);
+  });
   it('rejects a list signed by another key, a tampered list and an old list', async () => {
     await expect(openRegistry(doc, newSigningKey().pub)).rejects.toThrow(/unknown_key/);
     const t = structuredClone(doc); t.list.entries[0].entry.origin = 'https://evil.test';

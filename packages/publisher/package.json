@@ -5,6 +5,6 @@
   "description": "Build, sign, verify and mirror PAC release bundles",
   "license": "Apache-2.0",
   "bin": { "pacport-publish": "./bin/pacport-publish.js" },
-  "exports": { ".": "./src/index.js" },
+  "exports": { ".": "./src/index.js", "./content-host": "./src/content-host.js" },
   "dependencies": { "@pacport/core": "0.1.0" }
 }

@@ -134,6 +134,13 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 
 ## Reader choices
 
+- **Book files.** Follows the specification's Content hosts section. The client asks the publisher's `content_origin` for
+  `/files/<sha256>` and never falls back to the operator, which would show the operator what is being read; if the host is
+  down the client says the book can't be reached. When a publisher has more than one valid key entry, the newest decides
+  where its files are. A manifest is refused if a registered key signed it but it names another publisher. Requests are
+  made without the browser's cache, as before, so a shared device keeps no copy of what was read.
+  `@pacport/publisher/content-host` is a small handler that follows the rules, and `pacport-conformance content-host`
+  checks one from outside. Neither can show that nothing is logged in front of it; only the audit can.
 - **Text size.** The specification does not mention one. The client offers 85% to 200% for chapter text, kept on the
   device like the display name (session storage on a shared device) and never sent. It scales the sandboxed frame from
   outside, so the frame keeps its restrictions and needs no script. Chrome, Edge and Firefox hold the reader's place when

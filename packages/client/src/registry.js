@@ -31,6 +31,20 @@ async function load() {
   return view;
 }
 
+/**
+ * For a book signed by key `kid`: the registered publisher that signed it (null for a key built into the release) and
+ * its content host, if any. Refuses a manifest that names another publisher than the one whose key signed it.
+ */
+export async function publisherSource(publisherId, kid) {
+  const reg = await registry();
+  // Without the registry the client can't tell where the files belong, and asking the operator instead would show it
+  // what is being read.
+  if (!reg && CONFIG.stewardKey) throw new Error('registry_unavailable');
+  const signer = reg?.entry(kid)?.publisher_id ?? null;
+  if (signer && signer !== publisherId) throw new Error('hash_mismatch');
+  return { signer, contentOrigin: reg?.contentOrigin(publisherId, new Date().toISOString().slice(0, 10)) ?? null };
+}
+
 /** Publisher keys: those built into the release, plus every publisher key the registry lists as valid today. */
 export async function publisherKeys() {
   const built = CONFIG.publisherKeys.map(fromB64u);
