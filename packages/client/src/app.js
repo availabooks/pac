@@ -1,12 +1,13 @@
 /**
- * PAC reference course-mode client. Launch links: /book/<book-id>#c=<code>&e=<edition>&ch=<chapter>
+ * PAC reference course-mode client. Launch links: /book/<book-id>#c=<code>&e=<edition>&ch=<chapter>,
+ * with q=<list> when assessments go inside the chapter,
  * and /assessment/<vendor-id>/<assessment-id>#c=<code>, with s=<scorer-id> when the university runs its own scorer.
  * The fragment is read and removed before anything else runs. The code, keys and the student's name
  * never leave this browser.
  */
 import {
   codeWords, deriveProfile, fromB64u, normalizeCode, openRecord, parseBlocklist, parseWordList, phrase, sealRecord,
-  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys, decodeAuthorization,
+  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys, decodeAuthorization, decodeEmbeds,
 } from '@pacport/core';
 import { registry as vendorRegistry } from './registry.js';
 import adjectives from '../../../spec/wordlists/v1/adjectives.txt';
@@ -16,7 +17,8 @@ import blocklist from '../../../spec/wordlists/v1/blocklist.txt';
 import { api } from './api.js';
 import { h, mount } from './dom.js';
 import { narrationPlayer } from './narration.js';
-import { chapterFrame, loadManifest, verifiedFile } from './reader.js';
+import { chapterBox } from './pages.js';
+import { chapterParts, loadManifest, verifiedFile } from './reader.js';
 import { annotator, notesText } from './annotate.js';
 import { chapterNotes, courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
@@ -35,7 +37,10 @@ const launch = (() => {
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (!frag.get('c')) return null;
   const s = frag.get('s');
-  return { code: frag.get('c'), book, edition: frag.get('e'), chapter: Number(frag.get('ch')) || null, seat: frag.get('t'),
+  // A list that isn't well formed is left out: the reading still opens.
+  let embeds = [];
+  try { if (frag.get('q')) embeds = decodeEmbeds(frag.get('q')); } catch { console.error('pac: embeds'); }
+  return { code: frag.get('c'), book, edition: frag.get('e'), chapter: Number(frag.get('ch')) || null, embeds, seat: frag.get('t'),
     scorer: s && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(s) ? s : null, assessment: a ? { vendor: a[1], id: a[2] } : null };
 })();
 
@@ -88,6 +93,11 @@ async function start() {
   // The university's own scorer, if it has one: kept with the course, and named again at every launch.
   if ((course.scorer ?? null) !== launch.scorer) {
     course = { ...course, scorer: launch.scorer };
+    await courses.put(course);
+  }
+  // A reading placement's edition and the assessments inside its chapter: the instructor may have changed them since.
+  if (launch.book && launch.book === course.book) {
+    course = { ...course, edition: launch.edition, ...(launch.chapter ? { embeds: { ...course.embeds, [launch.chapter]: launch.embeds } } : {}) };
     await courses.put(course);
   }
   if (launch.assessment) return assessment(course, launch.assessment.vendor, launch.assessment.id);
@@ -204,7 +214,7 @@ function assessmentList(course) {
     return h('li', {}, a.title,
       a.score != null ? h('span', { class: 'score' }, ` · ${S.checkScore(a.score, a.max_score)}`)
         : a.submitted ? h('span', { class: 'muted' }, ` · ${S.submittedShort}`)
-        : h('button', { class: 'link', onclick: () => assessment(course, vendor, id) }, ` ${S.start}`));
+        : h('button', { class: 'link', onclick: () => (a.chapter ? chapter(course, a.chapter) : assessment(course, vendor, id)) }, ` ${S.start}`));
   }))];
 }
 
@@ -253,11 +263,10 @@ async function notesSummary(course, m) {
 
 // ---- 5. Reader
 /**
- * The chapter with its narration player, if it has one, and its text size control. The client can't reach inside the sandboxed frame, so it scales the frame:
+ * The chapter with its narration player, if it has one, and its text size control. The client scales the frame from outside:
  * at 150% the frame is laid out at two thirds of the width and drawn half again as large, so lines still wrap to fit.
  */
-function sizedFrame(frame, player) {
-  const box = h('div', { class: 'chapter-box' }, frame);
+function sizedBox(box, player) {
   const apply = (percent) => box.style.setProperty('--text-scale', String(percent / 100));
   const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'text-size', autocomplete: 'off', onchange: () => {
     const percent = Number(select.value);
@@ -274,35 +283,83 @@ async function chapter(course, n) {
     [m, cat] = await Promise.all([loadManifest(course.book, course.edition), api.catalog()]);
     const t = m.toc.find((c) => c.chapter === n) ?? m.toc[0];
     n = t.chapter;
-    view = await chapterFrame(m, n, t.title);
+    view = await chapterParts(m, n, t.title, (course.embeds?.[n] ?? []).map((e) => e.at));
   } catch (e) { return fail(bookError(e)); }
   const chk = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition)?.chapters.find((c) => c.chapter === n);
   const checkId = chk?.check_id && chk.check_vendor_id ? chk.check_id : null;
+  const save = (change) => { course = change(course); return courses.put(course); };
+  const panels = new Map();
+  for (const e of course.embeds?.[n] ?? []) {
+    const offer = cat.assessments?.find((a) => a.vendor_id === e.vendor && a.assessment_id === e.assessment);
+    const key = `${e.vendor}/${e.assessment}`;
+    if (offer) await save((c) => ({ ...c, assessments: { ...c.assessments, [key]: { ...c.assessments?.[key], title: offer.title, chapter: n } } }));
+    panels.set(e.at, [...(panels.get(e.at) ?? []), embedPanel(() => course, save, m, e, offer)]);
+  }
   const status = h('p', { role: 'status', class: 'status' });
   const markBtn = h('button', { class: 'primary', onclick: async () => {
     markBtn.disabled = true;
     try {
       const keys = await keysFor(course);
       await api.event(course.lookupId, sealRecord({ v: 1, type: 'chapter_complete', book: course.book, chapter: n, date: today() }, keys.encPub, keys.signSecret));
-      course = { ...course, completed: [...new Set([...course.completed, n])] };
-      await courses.put(course);
+      await save((c) => ({ ...c, completed: [...new Set([...c.completed, n])] }));
       status.textContent = S.markedDone;
     } catch { status.textContent = S.offline; markBtn.disabled = false; }
   } }, S.markDone);
   if (course.completed.includes(n)) { markBtn.disabled = true; status.textContent = S.markedDone; }
   const idx = m.toc.findIndex((c) => c.chapter === n);
-  const annotations = annotator(view.frame, { get: () => chapterNotes.get(course.lookupId, course.book, n), put: (list) => chapterNotes.put(course.lookupId, course.book, n, list) });
+  const { box, reveal } = chapterBox(view.parts, m.toc[idx].title, (at) => panels.get(at));
+  const annotations = annotator(view.parts.map((p) => p.frame), { get: () => chapterNotes.get(course.lookupId, course.book, n), put: (list) => chapterNotes.put(course.lookupId, course.book, n, list) }, reveal);
   mount(header(course), h('main', { class: 'reader' },
     h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, `← ${m.title ?? m.book_id}`),
       h('span', { class: 'attribution' }, ' · ', m.attribution, m.free_url ? [' · ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null)),
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
     annotations.tools,
-    sizedFrame(view.frame, view.clips.length > 0 && narrationPlayer(view.frame, view.clips, (path) => verifiedFile(m, path))),
+    sizedBox(box, view.clips.length > 0 && narrationPlayer(view.clips, (path) => verifiedFile(m, path), panels.size ? reveal : undefined)),
     h('div', { class: 'actions' }, markBtn,
       checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
       idx < m.toc.length - 1 && h('button', { onclick: () => chapter(course, m.toc[idx + 1].chapter) }, 'Next →')),
     status, annotations.list));
+}
+
+/**
+ * An assessment inside a chapter, marked as its vendor's. It stays closed, and nobody is asked for anything, until the
+ * student starts it. The publisher never learns it is there.
+ * @param {() => any} current the course as it is now @param {(change: (c: any) => any) => Promise<void>} save
+ */
+function embedPanel(current, save, m, e, offer) {
+  const key = `${e.vendor}/${e.assessment}`;
+  const body = h('div');
+  const state = h('p', { class: 'muted', role: 'status' });
+  const badge = h('div');
+  const show = () => {
+    const a = current().assessments?.[key] ?? {};
+    state.textContent = a.score != null ? S.checkScore(a.score, a.max_score) : a.submitted ? S.submittedShort : '';
+    button.textContent = a.score != null || a.submitted ? S.tryAgain : S.start;
+  };
+  const button = /** @type {HTMLButtonElement} */ (h('button', { class: 'primary', onclick: async () => {
+    button.disabled = true;
+    try {
+      const panel = await scoredPanel(current(), { vendorId: e.vendor, assessmentId: e.assessment, title: offer.title, onSubmitted: async (score) => {
+        await save((c) => {
+          const was = c.assessments[key];
+          const better = score && !(was.score != null && was.score / was.max_score > score.score / score.max_score);
+          return { ...c, assessments: { ...c.assessments, [key]: { ...was, submitted: today(), ...(better ? score : {}) } } };
+        });
+        show();
+        button.disabled = false;
+        button.hidden = false;
+      } });
+      body.replaceChildren(...panel.nodes);
+      button.hidden = true;
+    } catch (err) {
+      body.replaceChildren(h('p', {}, err.shown ?? S.offline));
+      button.disabled = false;
+    }
+  } }));
+  if (offer) show();
+  return h('section', { class: 'embed', 'aria-label': offer?.title ?? e.assessment }, h('h2', {}, offer?.title ?? e.assessment),
+    offer ? [h('p', { class: 'muted' }, S.byVendor(offer.vendor_name)), badge, state, body, h('div', { class: 'actions' }, button)] : h('p', {}, S.assessmentUnavailable));
 }
 
 // ---- 6. Comprehension check: a scoring package, run by a scorer in a sandboxed frame like a vendor
@@ -359,11 +416,24 @@ async function frameUrl(course, auth) {
   return auth.frame_url;
 }
 
-/**
- * Gets an authorization and shows the assessment: drawn here when the vendor scores it and has an item API,
- * otherwise in the frame the operator named, with the authorization handed over by postMessage.
- */
+/** An assessment on a page of its own. */
 async function scoredFrame(course, o) {
+  let panel;
+  try { panel = await scoredPanel(course, o); } catch (e) { return fail(e.shown ?? S.offline); }
+  mount(header(course), h('main', { class: 'reader' },
+    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); o.back(); } }, `← ${o.backLabel ?? S.back}`)),
+    h('h1', {}, o.title),
+    o.byline && h('p', { class: 'muted' }, o.byline),
+    panel.nodes));
+}
+
+/**
+ * Gets an authorization and gives the assessment, for a page or a place in a chapter: drawn here when the vendor scores
+ * it and has an item API, otherwise in the frame the operator named, with the authorization handed over by postMessage.
+ * If it can't be started, throws an error whose `shown` is what to tell the student.
+ * @returns {Promise<{ nodes: Node[] }>}
+ */
+async function scoredPanel(course, o) {
   let auth;
   try {
     const keys = await keysFor(course);
@@ -371,12 +441,12 @@ async function scoredFrame(course, o) {
     const body = { lookup_id: course.lookupId, vendor_id: o.vendorId, assessment_id: o.assessmentId, assess_pub: toB64u(ak.pub) };
     ak.secret.fill(0);
     auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
-  } catch (e) { return fail(e.status === 404 ? S.assessmentUnavailable : S.offline); }
+  } catch (e) { throw Object.assign(new Error('not_started'), { shown: e.status === 404 ? S.assessmentUnavailable : S.offline }); }
   let byScorer = true;
   try { byScorer = !!decodeAuthorization(auth.authorization).claims?.package; } catch { /* use the frame */ }
   if (!byScorer) {
     const reg = await vendorRegistry();
-    if (itemApiEntry(reg, o.vendorId, today())) return drawnItems(course, o, auth, reg);
+    if (itemApiEntry(reg, o.vendorId, today())) return drawnItems(o, auth, reg);
   }
   const status = h('p', { role: 'status', class: 'status' });
   const frame = h('iframe', { src: await frameUrl(course, auth), sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: o.title, class: 'vendor-frame' });
@@ -395,25 +465,23 @@ async function scoredFrame(course, o) {
       const shown = Number.isFinite(score) && Number.isFinite(max_score) && score >= 0 && score <= max_score ? { score, max_score } : null;
       await o.onSubmitted(shown);
       status.textContent = shown ? S.scored : S.submitted;
+    } else if (ev.data.type === 'pac-frame-height' && Number.isFinite(ev.data.height)) {
+      /** @type {HTMLElement} */ (frame).style.height = `${Math.min(Math.max(Math.ceil(ev.data.height) + 2, 120), 4000)}px`;
     }
   };
   addEventListener('message', onMessage);
-  mount(header(course), h('main', { class: 'reader' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); o.back(); } }, `← ${o.backLabel ?? S.back}`)),
-    h('h1', {}, o.title),
-    o.byline && h('p', { class: 'muted' }, o.byline),
-    frame, status));
+  return { nodes: [frame, status] };
 }
 
-/** Option C: the vendor's items, drawn in the book's own look, with no vendor code on the page. */
-async function drawnItems(course, o, auth, reg) {
+/** Option C: the vendor's items, drawn in the book's own look, with no vendor code on the page. They appear once fetched. */
+function drawnItems(o, auth, reg) {
   const status = h('p', { role: 'status', class: 'status' });
   const body = h('div', { class: 'drawn-items' }, h('p', { class: 'muted' }, '…'));
-  mount(header(course), h('main', { class: 'reader' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); o.back(); } }, `← ${o.backLabel ?? S.back}`)),
-    h('h1', {}, o.title),
-    o.byline && h('p', { class: 'muted' }, o.byline),
-    body, status));
+  drawItems(o, auth, reg, body, status);
+  return { nodes: [body, status] };
+}
+
+async function drawItems(o, auth, reg, body, status) {
   let itemApi, items;
   try {
     itemApi = await openItemApi({ vendorId: o.vendorId, registry: reg, operatorApi: CONFIG.operatorApi, today: today() });

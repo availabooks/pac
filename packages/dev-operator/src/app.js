@@ -12,6 +12,7 @@ import {
   canonicalJson, fromB64u, keyId, publicKeyFor, signCanonical, toB64u,
   verifyBytes, verifyCanonical, sha256, toHex, signAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS,
 } from '@pacport/core';
+import { chapterPoints } from '@pacport/publisher/points';
 
 const LOOKUP = /^[0-9a-f]{64}$/;
 const B64U = /^[A-Za-z0-9_-]+$/;
@@ -112,6 +113,16 @@ export async function createOperator(o) {
     return v && !reg.operatedVendor(vendorId) ? { frame_url: `${v.origin.replace(/\/$/, '')}/pac/v1/frame`, vendor_name: v.name } : null;
   }
 
+  // Points in a chapter where an instructor may place an assessment. Files are named by their hash, so this never goes stale.
+  const pointsIn = new Map();
+  function points(dir, m, path) {
+    const sha = m.files.find((f) => f.path === path)?.sha256;
+    const file = join(dir, 'files', sha ?? '');
+    if (!sha || !existsSync(file)) return [];
+    if (!pointsIn.has(sha)) pointsIn.set(sha, chapterPoints(readFileSync(file, 'utf8')));
+    return pointsIn.get(sha);
+  }
+
   async function catalog() {
     const reg = o.registry ? await o.registry() : null;
     const checkFor = (book, edition, chapter) => Object.entries(o.checks).find(([id, c]) => c.book === book && c.edition === edition && c.chapter === chapter && offerFor(reg, c.vendor_id, id));
@@ -125,7 +136,7 @@ export async function createOperator(o) {
           book_id: m.book_id, edition: m.edition, title: m.title, publisher_id: m.publisher_id,
           chapters: m.toc.map((c) => {
             const ch = checkFor(m.book_id, m.edition, c.chapter);
-            return { chapter: c.chapter, title: c.title, ...(ch ? { check_id: ch[0], check_vendor_id: ch[1].vendor_id } : {}) };
+            return { chapter: c.chapter, title: c.title, points: points(join(o.bundlesDir, book, edition), m, c.path), ...(ch ? { check_id: ch[0], check_vendor_id: ch[1].vendor_id } : {}) };
           }),
         });
       }

@@ -1,7 +1,7 @@
 /**
  * Narration: plays a chapter's clips in order, each checked against the signed manifest before it is played.
- * The chapter's frame runs no scripts and can't be reached from here, so the passage being read is marked by moving the
- * frame to that passage's id; the frame's own `:target` style does the rest.
+ * The chapter's frames run no scripts, so the passage being read is marked by moving its frame to that passage's id; the
+ * frame's own `:target` style does the rest.
  */
 import { h } from './dom.js';
 import { S } from './strings.js';
@@ -19,11 +19,11 @@ function silence() {
 
 /**
  * The player's controls. Taking them off the page stops the sound.
- * @param {HTMLIFrameElement} frame
- * @param {{ id: string, path: string }[]} clips in reading order
+ * @param {{ id: string, path: string, frame: HTMLIFrameElement }[]} clips in reading order
  * @param {(path: string) => Promise<{ bytes: Uint8Array, type: string }>} load gives a clip only once its hash is checked
+ * @param {(frame: HTMLIFrameElement, el: Element | null) => void} [reveal] brings a passage into view, when its frame can't scroll
  */
-export function narrationPlayer(frame, clips, load) {
+export function narrationPlayer(clips, load, reveal) {
   const audio = /** @type {HTMLAudioElement} */ (h('audio'));
   let index = 0, loaded = -1, playing = false, turn = 0, allowed = false;
 
@@ -50,7 +50,14 @@ export function narrationPlayer(frame, clips, load) {
     toggle.textContent = playing ? S.pause : S.listen;
     status.textContent = note ?? S.passage(index + 1, clips.length);
   };
-  const mark = () => frame.contentWindow?.location.replace(`about:srcdoc#${clips[index].id}`);
+  let marked = null;
+  const mark = () => {
+    const { frame, id } = clips[index];
+    if (marked && marked !== frame) marked.contentWindow?.location.replace('about:srcdoc#');
+    marked = frame;
+    frame.contentWindow?.location.replace(`about:srcdoc#${id}`);
+    reveal?.(frame, frame.contentDocument?.getElementById(id) ?? null);
+  };
 
   function pause(note) {
     turn++;

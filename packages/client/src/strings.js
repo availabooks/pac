@@ -71,6 +71,7 @@ export const S = {
   course: 'Your course',
   assessments: 'Assessments',
   start: 'Start',
+  tryAgain: 'Try again',
   byVendor: (n) => `Provided by ${n}. It doesn’t learn who you are.`,
   submitted: 'Submitted. Your score goes to your school and will show here once it arrives.',
   submittedShort: 'Submitted, score pending',

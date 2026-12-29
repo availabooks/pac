@@ -3,6 +3,7 @@
  * single lookup ID), keeps only records it issued, verifies and decrypts them, and stores the
  * results. Results are education records from this point on.
  */
+import { embedsOf } from './grades.js';
 import { deriveAssessmentKeys, deriveProfile, fromB64u, fromUtf8, open, openRecord, toB64u, verifyRecord, checkPlaintext } from '@pacport/core';
 
 export const PREFIX_LENGTH = 3;
@@ -25,6 +26,11 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
   const state = db.prepare('SELECT since FROM feed_state WHERE operator_id = ? AND prefix = ?');
   const assessmentPlacements = db.prepare(`SELECT DISTINCT assessment FROM placements
     WHERE kind = 'assessment' AND platform_id = ? AND context_id = ? AND vendor = ?`);
+  const embedPlacements = db.prepare(`SELECT embeds FROM placements WHERE kind = 'reading' AND platform_id = ? AND context_id = ? AND embeds IS NOT NULL`);
+  /** The IDs of a vendor's assessments placed in a course, on their own or inside a chapter. */
+  const placedAssessments = async (e, vendorId) => [...new Set([
+    ...(await assessmentPlacements.all(e.platform_id, e.context_id, vendorId)).map((x) => x.assessment),
+    ...(await embedPlacements.all(e.platform_id, e.context_id)).flatMap(embedsOf).filter((x) => x.vendor === vendorId).map((x) => x.assessment)])];
   const readingPlacements = db.prepare(`SELECT DISTINCT book, edition, chapter FROM placements
     WHERE kind = 'reading' AND platform_id = ? AND context_id = ?`);
   const placedEnrollments = db.prepare(`SELECT DISTINCT e.* FROM enrollments e JOIN placements p ON p.platform_id = e.platform_id AND p.context_id = e.context_id
@@ -107,7 +113,7 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
   /** Vendor and scorer results for an assessment placed in the course. */
   async function decodeAssessment(rec, e, reg) {
     const signer = resultSigner(rec, reg);
-    const placed = (await assessmentPlacements.all(e.platform_id, e.context_id, rec.vendor_id)).map((x) => ({ id: x.assessment }));
+    const placed = (await placedAssessments(e, rec.vendor_id)).map((id) => ({ id }));
     const p = await openWithCandidates(rec, e, signer.pub, placed, (p, cand) => {
       if (p.type !== 'assessment_result' || p.assessment_id !== cand.id || (p.vendor_id && p.vendor_id !== rec.vendor_id)) throw new Error('invalid_record');
       checkScorerPackage({ ...p, vendor_id: rec.vendor_id }, signer, cand.id, rec.date, reg);
@@ -203,8 +209,7 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
       let cat;
       const catalog = async () => (cat ??= await operators.catalog(operatorId).catch(() => null));
       for (const e of await placedEnrollments.all(operatorId, b.vendor_id, b.assessment_id)) {
-        const assessments = (await assessmentPlacements.all(e.platform_id, e.context_id, b.vendor_id))
-          .filter((x) => x.assessment === b.assessment_id).map((x) => ({ id: x.assessment, kind: 'assessment' }));
+        const assessments = (await placedAssessments(e, b.vendor_id)).filter((id) => id === b.assessment_id).map((id) => ({ id, kind: 'assessment' }));
         const checks = (await checkCandidates(e, b.vendor_id, catalog)).filter((c) => c.id === b.assessment_id);
         let p;
         try {

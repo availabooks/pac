@@ -27,6 +27,8 @@
     if (!ev.data || ev.data.type !== 'pac-authorization' || authorization) return;
     parentOrigin = ev.origin;
     authorization = String(ev.data.authorization);
+    // Course mode makes the frame as tall as what it shows.
+    new ResizeObserver(function () { tell({ type: 'pac-frame-height', height: document.documentElement.getBoundingClientRect().height }); }).observe(document.body);
     post('/pac/v1/items', { authorization: authorization }).then(render, function () {
       show(el('p', { class: 'error' }, 'This assessment could not be started. Please go back and try again.'));
       tell({ type: 'pac-assessment-error' });

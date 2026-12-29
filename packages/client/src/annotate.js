@@ -1,21 +1,26 @@
 /**
- * Highlights and notes. The client reaches into the chapter's frame to read what the student selected and to mark it;
- * the frame itself still runs no scripts. Notes stay in this browser (storage.js) and are never sent anywhere.
+ * Highlights and notes. The client reaches into the chapter's frames to read what the student selected and to mark it;
+ * the frames themselves still run no scripts. Notes stay in this browser (storage.js) and are never sent anywhere.
  */
 import { h } from './dom.js';
 import { S } from './strings.js';
 
 const CONTEXT = 32;
 
-/** The chapter's text nodes with their offsets in its whole text. Hosts the client adds after links are left out. */
-function textModel(body) {
-  const walker = body.ownerDocument.createTreeWalker(body, 4 /* text */);
+/**
+ * The chapter's text nodes with their offsets in its whole text, across its frames in order: a chapter split around
+ * assessments reads the same as a whole one. Hosts the client adds after links are left out.
+ */
+function textModel(frames) {
   const nodes = [];
   let text = '';
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.parentElement.closest('[data-added], style')) continue;
-    nodes.push({ node: n, start: text.length });
-    text += n.data;
+  for (const { contentDocument: doc } of frames) {
+    const walker = doc.createTreeWalker(doc.body, 4 /* text */);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement.closest('[data-added], style')) continue;
+      nodes.push({ node: n, start: text.length });
+      text += n.data;
+    }
   }
   return { text, nodes };
 }
@@ -39,16 +44,16 @@ export function locate(text, note) {
   return best?.at ?? null;
 }
 
-/** The selected part of the chapter, as a note's place, or null. */
-function selected(frame) {
-  const doc = frame.contentDocument;
-  const sel = doc?.getSelection();
+/** What is selected in one of the chapter's frames, as a note's place in the whole chapter, or null. */
+function selected(frames, frame) {
+  if (frames.some((f) => !f.contentDocument?.body)) return null;
+  const sel = frame.contentDocument.getSelection();
   if (!sel?.rangeCount || sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
-  const { text, nodes } = textModel(doc.body);
+  const { text, nodes } = textModel(frames);
   let start = null, end = null;
   for (const { node, start: at } of nodes) {
-    if (!range.intersectsNode(node)) continue;
+    if (node.ownerDocument !== frame.contentDocument || !range.intersectsNode(node)) continue;
     const from = node === range.startContainer ? range.startOffset : 0;
     const to = node === range.endContainer ? range.endOffset : node.length;
     if (to <= from) continue;
@@ -62,11 +67,10 @@ function selected(frame) {
   return { quote: text.slice(start, end), start, prefix: text.slice(Math.max(0, start - CONTEXT), start), suffix: text.slice(end, end + CONTEXT) };
 }
 
-function paint(frame, notes) {
-  const doc = frame.contentDocument;
-  for (const m of doc.querySelectorAll('mark[data-note]')) { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); }
+function paint(frames, notes) {
+  for (const m of frames.flatMap((f) => [...f.contentDocument.querySelectorAll('mark[data-note]')])) { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); }
   for (const note of notes) {
-    const { text, nodes } = textModel(doc.body);
+    const { text, nodes } = textModel(frames);
     const at = locate(text, note);
     if (at === null) continue;
     const end = at + note.quote.length;
@@ -75,7 +79,7 @@ function paint(frame, notes) {
       if (to <= from || !node.data.slice(from, to).trim()) continue;
       const part = from > 0 ? node.splitText(from) : node;
       if (to - from < part.length) part.splitText(to - from);
-      const mark = doc.createElement('mark');
+      const mark = node.ownerDocument.createElement('mark');
       mark.dataset.note = note.id;
       part.replaceWith(mark);
       mark.append(part);
@@ -85,29 +89,40 @@ function paint(frame, notes) {
 
 /**
  * The buttons above the chapter and the list of notes below it.
- * @param {HTMLIFrameElement} frame
+ * @param {HTMLIFrameElement[]} frames the chapter's parts, in order
  * @param {{ get: () => Promise<any[]>, put: (notes: any[]) => Promise<void> }} store this chapter's notes
+ * @param {(frame: HTMLIFrameElement, el: Element) => void} reveal brings something in a part into view
  */
-export function annotator(frame, store) {
+export function annotator(frames, store, reveal) {
   let notes = [], last = null, loaded = false;
   const status = h('span', { class: 'muted', role: 'status' });
   const list = h('section', { class: 'notes', 'aria-label': S.notes });
 
   // A tap on a button can clear the selection first (phones), and not every browser reports selections in a frame
   // without scripts. So the client looks a few times a second and keeps the last one briefly.
-  const timer = setInterval(() => {
-    if (!frame.isConnected) return clearInterval(timer);
-    const s = selected(frame);
-    if (s) last = { place: s, at: Date.now() };
-  }, 250);
+  // Each part can hold a selection of its own, so a new one clears the others.
+  const seen = new Map();
+  const look = () => {
+    let current = null;
+    for (const frame of frames) {
+      const place = selected(frames, frame);
+      const key = place && `${place.start} ${place.quote.length}`;
+      if (key && (!current || key !== seen.get(frame))) current = { frame, place };
+      seen.set(frame, key);
+    }
+    if (current) for (const f of frames) if (f !== current.frame) f.contentDocument.getSelection()?.removeAllRanges();
+    if (current) last = { place: current.place, at: Date.now() };
+    return current?.place ?? null;
+  };
+  const timer = setInterval(() => (frames[0].isConnected ? look() : clearInterval(timer)), 250);
 
   const save = async () => {
     try { await store.put(notes); } catch { status.textContent = S.notesNotSaved; }
   };
-  const marks = (id) => frame.contentDocument.querySelectorAll(`mark[data-note="${id}"]`);
+  const marks = (id) => frames.flatMap((frame) => [...frame.contentDocument.querySelectorAll(`mark[data-note="${id}"]`)].map((el) => ({ frame, el })));
 
   function render(focusId) {
-    paint(frame, notes);
+    paint(frames, notes);
     list.replaceChildren(...(notes.length ? [h('h2', {}, S.notes), h('ul', {}, notes.map((note) => {
       const box = /** @type {HTMLTextAreaElement} */ (h('textarea', { rows: '2', maxlength: '5000', 'aria-label': note.quote ? S.noteOn(note.quote.slice(0, 60)) : S.chapterNote,
         placeholder: S.notePlaceholder, oninput: () => { note.body = box.value; save(); } }));
@@ -116,7 +131,7 @@ export function annotator(frame, store) {
       const item = h('li', {}, note.quote ? h('blockquote', {}, note.quote) : h('p', { class: 'muted' }, S.chapterNote),
         note.quote && !placed && h('p', { class: 'muted' }, S.noteMoved), box,
         h('div', { class: 'actions' },
-          placed && h('button', { onclick: () => marks(note.id)[0].scrollIntoView({ block: 'center' }) }, S.showInChapter),
+          placed && h('button', { onclick: () => { const [m] = marks(note.id); reveal(m.frame, m.el); } }, S.showInChapter),
           h('button', { onclick: () => { notes = notes.filter((n) => n !== note); render(); save(); status.textContent = S.noteDeleted; } }, S.deleteNote)));
       if (note.id === focusId) queueMicrotask(() => box.focus());
       return item;
@@ -125,12 +140,12 @@ export function annotator(frame, store) {
 
   const add = (withNote) => {
     if (!loaded) return; // or this would replace the saved notes
-    const place = selected(frame) ?? (last && Date.now() - last.at < 3000 ? last.place : null);
+    const place = look() ?? (last && Date.now() - last.at < 3000 ? last.place : null);
     if (!place && !withNote) { status.textContent = S.selectFirst; return; }
     const note = { id: crypto.randomUUID(), quote: '', start: 0, prefix: '', suffix: '', ...place, body: '', created: new Date().toISOString().slice(0, 10) };
     notes = [...notes, note].sort((a, b) => a.start - b.start);
     last = null;
-    frame.contentDocument.getSelection()?.removeAllRanges();
+    for (const f of frames) f.contentDocument.getSelection()?.removeAllRanges();
     status.textContent = withNote ? '' : S.highlighted;
     render(withNote ? note.id : undefined);
     save();
@@ -139,7 +154,7 @@ export function annotator(frame, store) {
   const ready = async () => {
     try { notes = await store.get(); loaded = true; render(); } catch { status.textContent = S.notesNotSaved; }
   };
-  frame.addEventListener('load', ready, { once: true });
+  Promise.all(frames.map((f) => new Promise((resolve) => f.addEventListener('load', resolve, { once: true })))).then(ready);
 
   return {
     tools: h('div', { class: 'note-tools', role: 'group', 'aria-label': S.notes },

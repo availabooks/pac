@@ -150,6 +150,25 @@ export function createLti(o) {
       return j.access_token;
     },
 
+    /** A gradebook column on a resource link: the one already there with this resourceId, or a new one. Returns its URL. */
+    async lineItem(platform, lineitemsUrl, { label, resourceId, resourceLinkId, scoreMaximum }) {
+      const authorization = `Bearer ${await this.accessToken(platform, [SCOPES.lineitem])}`;
+      const find = new URL(lineitemsUrl);
+      find.searchParams.set('resource_id', resourceId);
+      find.searchParams.set('resource_link_id', resourceLinkId);
+      const found = await o.egress(find.toString(), { headers: { authorization, accept: 'application/vnd.ims.lis.v2.lineitemcontainer+json' } });
+      if (!found.ok) throw new Error(`lineitems_failed_${found.status}`);
+      const mine = (await found.json()).find((x) => x.resourceId === resourceId && x.resourceLinkId === resourceLinkId);
+      if (mine?.id) return mine.id;
+      const made = await o.egress(lineitemsUrl, {
+        method: 'POST', headers: { authorization, 'content-type': 'application/vnd.ims.lis.v2.lineitem+json' },
+        body: JSON.stringify({ label, resourceId, resourceLinkId, scoreMaximum, tag: 'pac' }),
+      });
+      const id = made.ok ? (await made.json()).id : null;
+      if (typeof id !== 'string') throw new Error(`lineitem_failed_${made.status}`);
+      return id;
+    },
+
     async postScore(platform, lineitemUrl, userId, scoreGiven, scoreMaximum) {
       const token = await this.accessToken(platform, [SCOPES.score]);
       const u = new URL(lineitemUrl);
