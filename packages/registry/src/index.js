@@ -55,7 +55,7 @@ export function checkEntry(e) {
     if (!Array.isArray(e.services) || e.services.length) throw new PacError('invalid_entry', 'services');
     if (e.id !== `scoring_package:${e.vendor_id}:${e.package.slice(0, 16)}`) throw new PacError('invalid_entry', 'id');
   }
-  for (const f of ['origin', 'course_mode_origin', 'feed_endpoint', 'item_api_url', 'client_manifest_url', 'catalog_url'])
+  for (const f of ['origin', 'course_mode_origin', 'feed_endpoint', 'item_api_url', 'ohttp_config_url', 'client_manifest_url', 'catalog_url'])
     if (e[f] !== undefined && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(e[f])) throw new PacError('invalid_entry', f);
   return e;
 }

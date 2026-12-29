@@ -1,5 +1,5 @@
-// A student takes the sample vendor's quiz: Canvas -> connector interstitial -> course mode -> the
-// vendor's sandboxed frame. Then checks what every request carried.
+// A student takes the sample vendor's quiz: Canvas -> connector interstitial -> course mode -> the items,
+// drawn by the client (option C) or in the vendor's sandboxed frame (option A). Then checks what every request carried.
 import { chromium, login, shot, STUDENT, CANVAS, CONNECTOR, COURSE } from "./common.mjs";
 const ITEM = "Pond Life Quiz";
 const NAME = "Rosie";
@@ -32,20 +32,31 @@ try {
   await client.getByRole("button", { name: "Save" }).click();
   await client.waitForTimeout(6000);
   await shot(client, "client-assessment");
-  const frameEl = client.locator("iframe.vendor-frame");
-  console.log("frame sandbox:", await frameEl.getAttribute("sandbox"), "src:", await frameEl.getAttribute("src"));
-  const f = client.frameLocator("iframe.vendor-frame");
+  // Option C (the vendor has an item API): the client draws the items itself. Option A: the vendor's frame.
+  const drawn = await client.locator("form.items").count() > 0;
+  console.log("transport:", drawn ? "C (items drawn by the client, through the operator's relay)" : "A (vendor frame)");
+  let f = client;
+  if (!drawn) {
+    const frameEl = client.locator("iframe.vendor-frame");
+    console.log("frame sandbox:", await frameEl.getAttribute("sandbox"), "src:", await frameEl.getAttribute("src"));
+    f = client.frameLocator("iframe.vendor-frame");
+  }
   await f.getByLabel(/Near the edges/).check();
   await f.getByLabel(/Dragonfly nymphs/).check();
   await f.getByLabel(/Water lilies/).check();
   await f.getByLabel(/Frogs/).check();
-  await f.getByRole("spinbutton").fill("6");
-  await f.getByRole("textbox").fill("frog");
+  if (drawn) {
+    await f.getByRole("textbox").nth(0).fill("6");
+    await f.getByRole("textbox").nth(1).fill("frog");
+  } else {
+    await f.getByRole("spinbutton").fill("6");
+    await f.getByRole("textbox").fill("frog");
+  }
   await shot(client, "client-assessment-filled");
   await f.getByRole("button", { name: "Submit answers" }).click();
   await client.waitForTimeout(4000);
   await shot(client, "client-assessment-submitted");
-  console.log("frame says:", (await f.locator("main").innerText()).replace(/\s+/g, " "));
+  if (!drawn) console.log("frame says:", (await f.locator("main").innerText()).replace(/\s+/g, " "));
   console.log("client says:", (await client.locator("[role=status]").last().innerText()).replace(/\s+/g, " "));
   await client.getByRole("link", { name: /Back to course/ }).click();
   await client.waitForTimeout(5000);

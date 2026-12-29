@@ -42,3 +42,8 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .vendor-frame { width: 100%; height: 75vh; border: 1px solid #d5dde0; border-radius: var(--radius); background: #fff; }
 button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.items .item legend { font-weight: 600; padding: 0 .3rem; }
+.items .opt { display: flex; align-items: baseline; gap: .4rem; font-weight: 400; margin: .3rem 0; }
+.items input[type=text] { font: inherit; padding: .35rem .5rem; border: 1px solid #6f7f84; border-radius: var(--radius); max-width: 20rem; width: 100%; }
+.items img { max-width: 100%; height: auto; display: block; margin: .4rem 0; }
+.items .listen { font: inherit; padding: 0 .35rem; border: 1px solid #d5dde0; border-radius: var(--radius); background: #fff; cursor: pointer; }

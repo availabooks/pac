@@ -11,3 +11,7 @@ export { newSigningKey, publicKeyFor, keyId, signCanonical, verifyCanonical, sig
 export { codeWords, isBlocked, parseWordList, parseBlocklist, phrase } from './codewords.js';
 export { verifyBundleManifest, checkManifest, checkFileHash } from './bundle.js';
 export { signAuthorization, verifyAuthorization, decodeAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS } from './authorization.js';
+export {
+  keyConfig, encodeKeys, parseKeys, encapsulateRequest, decapsulateRequest, encapsulateResponse, decapsulateResponse,
+  encodeRequest, decodeRequest, encodeResponse, decodeResponse, obliviousFetch, signOhttpKeys, verifyOhttpKeys,
+} from './ohttp.js';

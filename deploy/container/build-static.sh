@@ -51,13 +51,16 @@ OPK=/operator-data/operator-key.json
 rotate $OPK operator "{\"feed_endpoint\":\"$OPERATOR_URL\",\"course_mode_origin\":\"$CLIENT_URL\"}" "operator moved to $OPERATOR_URL"
 chown 1000:1000 $OPK
 cp $OPK /out/keys/operator.json && chown 1000:1000 /out/keys/operator.json && chmod 600 /out/keys/operator.json
-rotate /out/keys/vendor.json vendor_key "{\"origin\":\"$VENDOR_URL\"}" "vendor moved to $VENDOR_URL"
+rotate /out/keys/vendor.json vendor_key "{\"origin\":\"$VENDOR_URL\",\"item_api_url\":\"$VENDOR_URL/pac/v1/gateway\",\"ohttp_config_url\":\"$VENDOR_URL/pac/v1/ohttp-keys\"}" "vendor moved to $VENDOR_URL"
+# The vendor's item API gateway key (option C).
+[ -f /out/keys/vendor-ohttp.json ] || { node -e "console.log(JSON.stringify({ secret: require('crypto').randomBytes(32).toString('base64url') }))" > /out/keys/vendor-ohttp.json; chown 1000:1000 /out/keys/vendor-ohttp.json; chmod 600 /out/keys/vendor-ohttp.json; }
 VENDOR_FROM=$(from /out/keys/vendor.json 2026-12-01)
 node $R entry operator --key-file $OPK --valid-from $(from $OPK 2026-12-01) \
   --field operator_id=dev-operator --field "name=PacPort development operator" --field "course_mode_origin=$CLIENT_URL" \
   --field "feed_endpoint=$OPERATOR_URL" --field "client_manifest_url=$CLIENT_URL/.well-known/pac/client-release.json" > /tmp/op.json
 node $R entry vendor_key --key-file /out/keys/vendor.json --valid-from $VENDOR_FROM \
-  --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" > /tmp/vendor.json
+  --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" \
+  --field "item_api_url=$VENDOR_URL/pac/v1/gateway" --field "ohttp_config_url=$VENDOR_URL/pac/v1/ohttp-keys" > /tmp/vendor.json
 node $R entry publisher_key --key-file /out/keys/publisher.json --valid-from 2026-12-01 \
   --field publisher_id=pacport-sample --field "name=PacPort sample publisher" > /tmp/pub.json
 ENTRIES="op vendor pub"

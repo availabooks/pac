@@ -48,6 +48,7 @@ services:
     environment:
       VENDOR_ID: pacport-sample-vendor
       VENDOR_KEY_FILE: /keys/vendor.json
+      OHTTP_KEY_FILE: /keys/vendor-ohttp.json
       REGISTRY_LOG_URL: ${OPERATOR_URL}/registry/log
       REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       STEWARD_KEY_FILE: /registry/steward-public.txt
@@ -55,6 +56,7 @@ services:
       PORT: "8789"
     volumes:
       - ./out/keys/vendor.json:/keys/vendor.json:ro
+      - ./out/keys/vendor-ohttp.json:/keys/vendor-ohttp.json:ro
       - ./out/registry:/registry:ro
     ports: ["127.0.0.1:8789:8789"]
 

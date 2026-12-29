@@ -6,12 +6,19 @@
  *   4. sends it to the operator that issued the authorization (returnResult).
  * The vendor never learns who the student is, and nothing here can link two assessments.
  */
-import { fromB64u, keyId, publicKeyFor, sealRecord, verifyAuthorization, PacError } from '@pacport/core';
+import {
+  decapsulateRequest, decodeRequest, encapsulateResponse, encodeResponse, fromB64u, keyConfig, keyId, publicKeyFor, sealRecord,
+  signOhttpKeys, verifyAuthorization, PacError,
+} from '@pacport/core';
+
+const ITEM_PATHS = ['/pac/v1/items', '/pac/v1/answers'];
+const MAX_ENCAPSULATED = 262_144;
 
 /**
  * @param {{ vendorId: string, secret: Uint8Array, registry: () => Promise<any>,
- *   fetch?: typeof fetch, now?: () => number }} o
+ *   fetch?: typeof fetch, now?: () => number, ohttp?: { secret: Uint8Array, keyId?: number } }} o
  *   registry() returns a verified view from @pacport/registry's openRegistry (refresh it as you like).
+ *   ohttp: the X25519 secret of the vendor's Oblivious HTTP gateway, for the item API (option C).
  */
 export async function createVendor(o) {
   const vendorKeyId = await keyId(publicKeyFor(o.secret));
@@ -80,7 +87,50 @@ export async function createVendor(o) {
   /** Un-marks an authorization, so the student can retry when returning the result failed. */
   const release = (jti) => used.delete(jti);
 
-  return { vendorKeyId, verifyAuthorization: verify, sealResult, returnResult, parentOrigins, release };
+  // ---- Item API through the operator's Oblivious HTTP relay (option C)
+  const ohttpKeyId = o.ohttp?.keyId ?? 1;
+
+  /** The signed key configuration served at the registry entry's ohttp_config_url. It is good for 7 days. */
+  function ohttpKeys() {
+    if (!o.ohttp) throw new PacError('not_configured', 'ohttp');
+    const expires = new Date(nowMs() + 7 * 86400_000).toISOString().slice(0, 10);
+    return signOhttpKeys({ vendorId: o.vendorId, configs: [keyConfig(o.ohttp.secret, ohttpKeyId)], expires, vendorSecret: o.secret, vendorKeyId });
+  }
+
+  /**
+   * The gateway at the registry entry's item_api_url. It opens a request the relay forwarded, passes it to
+   * handler as a request to this origin's /pac/v1/items or /pac/v1/answers (and nothing else), and seals the reply.
+   * The request it builds carries only the method, path, content type and body: nothing about the relay or the student.
+   * @param {Request} request @param {(r: Request) => Promise<Response>} handler
+   */
+  async function gateway(request, handler) {
+    const plain = (status) => new Response(null, { status, headers: { 'cache-control': 'no-store' } });
+    if (!o.ohttp) return plain(404);
+    if (request.method !== 'POST') return plain(405);
+    if (request.headers.get('content-type') !== 'message/ohttp-req') return plain(415);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > MAX_ENCAPSULATED) return plain(413);
+    let opened, inner;
+    try {
+      opened = decapsulateRequest((id) => (id === ohttpKeyId ? o.ohttp.secret : undefined), bytes);
+      inner = decodeRequest(opened.request);
+    } catch { return plain(400); }
+    const path = inner.path.split('?')[0];
+    /** @type {{ status: number, headers: [string, string][], body: Uint8Array }} */
+    let reply;
+    if (inner.method !== 'POST' || !ITEM_PATHS.includes(path)) {
+      reply = { status: 404, headers: [['content-type', 'application/json']], body: new TextEncoder().encode('{"error":"not_found"}') };
+    } else {
+      const type = inner.headers.find(([n]) => n === 'content-type')?.[1] ?? 'application/json';
+      const res = await handler(new Request(new URL(path, request.url), { method: 'POST', headers: { 'content-type': type }, body: /** @type {BodyInit} */ (inner.body) }));
+      reply = { status: res.status, headers: [['content-type', res.headers.get('content-type') ?? 'application/octet-stream']], body: new Uint8Array(await res.arrayBuffer()) };
+    }
+    return new Response(/** @type {BodyInit} */ (encapsulateResponse(opened.context, encodeResponse(reply))), {
+      headers: { 'content-type': 'message/ohttp-res', 'cache-control': 'no-store' },
+    });
+  }
+
+  return { vendorKeyId, verifyAuthorization: verify, sealResult, returnResult, parentOrigins, release, ohttpKeys, gateway };
 }
 
 /**

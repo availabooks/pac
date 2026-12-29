@@ -105,6 +105,7 @@ where the parties are separated, not that they are independent. How to connect a
 | 2026-12-28 | The repository moved from `theGove/pac` to `availabooks/pac` (old URLs redirect); the signed sample bundle keeps its old link |
 | 2026-12-29 | Specification: instructors can place a vendor's assessment at a point inside a chapter, shown in the reading's flow and graded with the reading or in its own column (not built yet) |
 | 2026-12-29 | Specification: vendors may record audio for their items; books may include practice problems marked in the student's browser, never graded and never sent anywhere but the student's hub; comprehension checks are optional (not built yet) |
+| 2026-12-29 | Transport option C built: the client draws a vendor's items itself (with item audio) and reaches its item API through the operator's Oblivious HTTP relay; the vendor signs its gateway key with its registered key, written into the specification |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
 

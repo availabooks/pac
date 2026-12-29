@@ -20,6 +20,9 @@ import { chapterFrame, loadManifest, verifiedFile } from './reader.js';
 import { annotator, notesText } from './annotate.js';
 import { chapterNotes, courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
+import { CONFIG } from './config.js';
+import { itemApiEntry, openItemApi } from './itemapi.js';
+import { checkItems, itemsForm } from './items.js';
 
 const LISTS = { version: 'v1', adjectives: parseWordList(adjectives), nouns1: parseWordList(nouns1), nouns2: parseWordList(nouns2), blocklist: parseBlocklist(blocklist) };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -316,9 +319,10 @@ async function check(course, n, vendorId, checkId) {
     } });
 }
 
-// ---- 7. Vendor assessment, transport option A: the vendor's (or scorer's) page in a sandboxed frame
-// (opaque origin, no cookies or storage). The operator signs an anonymous authorization; the frame gets
-// the per-assessment public key and never the lookup ID. The score reaches the school only through the feed.
+// ---- 7. Vendor assessment. The operator signs an anonymous authorization, which carries the per-assessment public
+// key and never the lookup ID. A vendor with an item API (option C) has its items drawn here, reached through the
+// operator's Oblivious HTTP relay; otherwise (option A) the vendor's or scorer's page runs in a sandboxed frame
+// (opaque origin, no cookies or storage). The score reaches the school only through the feed.
 async function assessment(course, vendorId, assessmentId) {
   const key = `${vendorId}/${assessmentId}`;
   let a;
@@ -353,7 +357,10 @@ async function frameUrl(course, auth) {
   return auth.frame_url;
 }
 
-/** Gets an authorization and shows the frame it names, handing the authorization over by postMessage. */
+/**
+ * Gets an authorization and shows the assessment: drawn here when the vendor scores it and has an item API,
+ * otherwise in the frame the operator named, with the authorization handed over by postMessage.
+ */
 async function scoredFrame(course, o) {
   let auth;
   try {
@@ -363,6 +370,12 @@ async function scoredFrame(course, o) {
     ak.secret.fill(0);
     auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
   } catch (e) { return fail(e.status === 404 ? S.assessmentUnavailable : S.offline); }
+  let byScorer = true;
+  try { byScorer = !!decodeAuthorization(auth.authorization).claims?.package; } catch { /* use the frame */ }
+  if (!byScorer) {
+    const reg = await vendorRegistry();
+    if (itemApiEntry(reg, o.vendorId, today())) return drawnItems(course, o, auth, reg);
+  }
   const status = h('p', { role: 'status', class: 'status' });
   const frame = h('iframe', { src: await frameUrl(course, auth), sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: o.title, class: 'vendor-frame' });
   let sent = false;
@@ -388,6 +401,36 @@ async function scoredFrame(course, o) {
     h('h1', {}, o.title),
     o.byline && h('p', { class: 'muted' }, o.byline),
     frame, status));
+}
+
+/** Option C: the vendor's items, drawn in the book's own look, with no vendor code on the page. */
+async function drawnItems(course, o, auth, reg) {
+  const status = h('p', { role: 'status', class: 'status' });
+  const body = h('div', { class: 'drawn-items' }, h('p', { class: 'muted' }, '…'));
+  mount(header(course), h('main', { class: 'reader' },
+    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); o.back(); } }, `← ${o.backLabel ?? S.back}`)),
+    h('h1', {}, o.title),
+    o.byline && h('p', { class: 'muted' }, o.byline),
+    body, status));
+  let itemApi, items;
+  try {
+    itemApi = await openItemApi({ vendorId: o.vendorId, registry: reg, operatorApi: CONFIG.operatorApi, today: today() });
+    const r = await itemApi.post('/pac/v1/items', { authorization: auth.authorization });
+    if (r.status !== 200) throw new Error(`items_${r.status}`);
+    items = checkItems(r.body?.items);
+  } catch (e) {
+    console.error('pac: items', e?.code ?? e?.message);
+    return body.replaceChildren(h('p', {}, S.itemsFailed));
+  }
+  body.replaceChildren(itemsForm(items, async (answers) => {
+    try {
+      const r = await itemApi.post('/pac/v1/answers', { authorization: auth.authorization, answers });
+      if (r.status !== 200 || r.body?.status !== 'received') return false;
+    } catch { return false; }
+    await o.onSubmitted(null);
+    status.textContent = S.submitted;
+    return true;
+  }));
 }
 
 // ---- 8. Settings and "Not you?"

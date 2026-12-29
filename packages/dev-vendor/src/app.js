@@ -1,8 +1,10 @@
 /**
- * Sample assessment vendor. Transport option A: the course-mode client frames /pac/v1/frame in a
- * sandbox without allow-same-origin and hands it the operator's authorization by postMessage. The
- * frame calls the item endpoints below (the same shapes as the option C item API). Answers are
- * scored in memory; only the sealed, signed result leaves, and it goes to the operator.
+ * Sample assessment vendor, with both transports. Option A: the course-mode client frames /pac/v1/frame in a
+ * sandbox without allow-same-origin and hands it the operator's authorization by postMessage; the frame
+ * calls the item endpoints below. Option C: the client draws the items itself and reaches the same
+ * endpoints through the operator's Oblivious HTTP relay and this vendor's gateway (/pac/v1/gateway, with
+ * its signed key configuration at /pac/v1/ohttp-keys). Answers are scored in memory; only the sealed,
+ * signed result leaves, and it goes to the operator.
  * Nothing here stores answers, scores, network addresses or authorizations beyond replay checks.
  */
 import { publicItems, scoreItems } from '@pacport/vendor-sdk';
@@ -41,6 +43,10 @@ export function createVendorApp(o) {
         const f = o.staticFiles[url.pathname.slice(8)];
         return new Response(f.body, { headers: { ...base, 'content-type': f.type, 'cache-control': 'public, max-age=300' } });
       }
+      if (url.pathname === '/pac/v1/ohttp-keys' && req.method === 'GET') {
+        try { return json(o.vendor.ohttpKeys()); } catch { return err('not_found', 404); }
+      }
+      if (url.pathname === '/pac/v1/gateway') return o.vendor.gateway(req, handle);
       if (url.pathname === '/pac/v1/items' && req.method === 'POST') {
         const claims = await authorized(await body(req), false);
         const a = o.assessments[claims.assessment_id];

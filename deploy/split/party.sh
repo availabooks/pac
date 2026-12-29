@@ -72,8 +72,12 @@ operator)
     node packages/client/scripts/build.js
   ;;
 vendor)
-  key vendor "$VENDOR_URL"
-  entry vendor vendor_key vendor --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL"
+  # The item API (option C): its gateway key is the vendor's own too, and stays on this host.
+  key vendor "$VENDOR_URL item-api"
+  [ -f /keys/vendor-ohttp.json ] || node -e "console.log(JSON.stringify({ secret: require('crypto').randomBytes(32).toString('base64url') }))" > /keys/vendor-ohttp.json
+  chown 1000:1000 /keys/vendor-ohttp.json; chmod 600 /keys/vendor-ohttp.json
+  entry vendor vendor_key vendor --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" \
+    --field "item_api_url=$VENDOR_URL/pac/v1/gateway" --field "ohttp_config_url=$VENDOR_URL/pac/v1/ohttp-keys"
   ;;
 scorer)
   key scorer "$SCORER_URL"

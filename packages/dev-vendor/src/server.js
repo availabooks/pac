@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), STEWARD_KEY
+// Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), OHTTP_KEY_FILE (the item API
+// gateway's X25519 key, { secret } base64url; made if missing; register item_api_url <origin>/pac/v1/gateway and
+// ohttp_config_url <origin>/pac/v1/ohttp-keys to offer option C), STEWARD_KEY
 // (base64url) or STEWARD_KEY_FILE, ASSESSMENTS_FILE, and the registry: REGISTRY_LOG_URL with REGISTRY_ORIGIN
 // (the tlog-tiles log, or a mirror of it), or REGISTRY_URL (the signed list). With the log, REGISTRY_WITNESSES
 // (name=base64url,...) or REGISTRY_WITNESSES_FILE, and REGISTRY_WITNESS_QUORUM (default 2 with three or more witnesses, else 1), require cosignatures.
@@ -19,11 +21,14 @@ if (!existsSync(keyFile)) {
   writeFileSync(keyFile, JSON.stringify({ secret: toB64u(k.secret), public: toB64u(k.pub) }), { mode: 0o600 });
 }
 const secret = fromB64u(JSON.parse(readFileSync(keyFile, 'utf8')).secret);
+const ohttpFile = env.OHTTP_KEY_FILE ?? './vendor-ohttp-key.json';
+if (!existsSync(ohttpFile)) writeFileSync(ohttpFile, JSON.stringify({ secret: toB64u(crypto.getRandomValues(new Uint8Array(32))) }), { mode: 0o600 });
+const ohttpSecret = fromB64u(JSON.parse(readFileSync(ohttpFile, 'utf8')).secret);
 
 // The registry is refetched every 10 minutes; a list that fails to verify, or is older, is not used.
 const registry = registryFromEnv(env);
 
-const vendor = await createVendor({ vendorId: env.VENDOR_ID ?? 'pacport-sample-vendor', secret, registry });
+const vendor = await createVendor({ vendorId: env.VENDOR_ID ?? 'pacport-sample-vendor', secret, registry, ohttp: { secret: ohttpSecret } });
 const st = (f, type) => ({ body: readFileSync(new URL(`../static/${f}`, import.meta.url), 'utf8'), type });
 const handler = createVendorApp({
   vendor,

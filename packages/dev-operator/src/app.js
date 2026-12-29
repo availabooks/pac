@@ -18,6 +18,7 @@ const B64U = /^[A-Za-z0-9_-]+$/;
 const MAX_RECORDS = 2000;
 const MAX_CIPHERTEXT = 8192;
 const MAX_RESULT_CIPHERTEXT = 65536;
+const MAX_RELAYED = 262_144;
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const PAGE = 5000;
 export const PREFIX_LENGTH = 3;
@@ -29,7 +30,7 @@ export const PREFIX_LENGTH = 3;
  *   today?: () => string,
  *   assessments?: { vendor_id: string, assessment_id: string, title: string }[],
  *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number, profileExpiryDays?: number,
- *   registryLogDir?: string }} o
+ *   registryLogDir?: string, fetch?: typeof fetch }} o
  */
 export async function createOperator(o) {
   const { db } = o;
@@ -137,6 +138,39 @@ export async function createOperator(o) {
     return { operator_id: o.operatorId, books, assessments };
   }
 
+  /**
+   * The Oblivious HTTP relay for vendors' item APIs (spec: Item API). It forwards to the gateway the registry
+   * lists for the vendor and to nowhere else, passes on nothing about the student's connection, and keeps nothing.
+   */
+  const doFetch = o.fetch ?? fetch;
+  const relayKeys = new Map(); // vendor_id -> { at, body }
+  async function itemApi(vendorId) {
+    const reg = o.registry ? await o.registry() : null;
+    return reg?.vendors(today()).filter((e) => e.vendor_id === vendorId && e.item_api_url && e.ohttp_config_url)
+      .sort((a, b) => (a.valid_from < b.valid_from ? 1 : -1))[0] ?? null;
+  }
+  async function relay(request, vendorId, keys) {
+    const v = await itemApi(vendorId);
+    if (!v) return err('not_found', 404);
+    if (keys) {
+      const hit = relayKeys.get(vendorId);
+      if (hit && Date.now() - hit.at < 600_000 && hit.url === v.ohttp_config_url) return new Response(hit.body, { headers: cors({ 'content-type': 'application/json' }) });
+      const r = await doFetch(v.ohttp_config_url, { redirect: 'error', signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const body = r?.ok ? await r.text() : null;
+      if (!body || body.length > 16_384) return err('vendor_unavailable', 502);
+      relayKeys.set(vendorId, { at: Date.now(), url: v.ohttp_config_url, body });
+      return new Response(body, { headers: cors({ 'content-type': 'application/json' }) });
+    }
+    if (request.headers.get('content-type') !== 'message/ohttp-req') return err('unsupported_media_type', 415);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > MAX_RELAYED) return err('too_large', 413);
+    const r = await doFetch(v.item_api_url, { method: 'POST', headers: { 'content-type': 'message/ohttp-req' }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (!r || r.headers.get('content-type') !== 'message/ohttp-res') return err('vendor_unavailable', 502);
+    const out = new Uint8Array(await r.arrayBuffer());
+    if (out.length > MAX_RELAYED) return err('vendor_unavailable', 502);
+    return new Response(out, { status: r.status, headers: cors({ 'content-type': 'message/ohttp-res' }) });
+  }
+
   const snapshots = new Map();
   function snapshot(date) {
     if (snapshots.has(date)) return snapshots.get(date);
@@ -229,6 +263,10 @@ export async function createOperator(o) {
         q.del.run(r[1]);
         return json({ status: 'deleted' });
       }
+
+      // ---- Oblivious HTTP relay (transport option C)
+      if ((r = m(/^\/relay\/([a-z0-9][a-z0-9._-]{0,63})\/keys$/)) && request.method === 'GET') return relay(request, r[1], true);
+      if ((r = m(/^\/relay\/([a-z0-9][a-z0-9._-]{0,63})$/)) && request.method === 'POST') return relay(request, r[1], false);
 
       // ---- vendor assessments (spec: Authorization and return handle)
       if (path === '/authorizations' && request.method === 'POST') {
