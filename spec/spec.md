@@ -73,7 +73,7 @@ The protocol guarantees that identity and course activity are never held togethe
 - **P5 Payment unlinkability.** Seat tokens are blind-signed, so the operator cannot tell which purchase a profile came from.
 - **P6 Result integrity.** Every result is signed by its vendor or its scorer and verified by the university.
 - **P7 Organizational separation.** Content publishers and operators are separate organizations on separate infrastructure with no shared logs.
-- **P8 Scoring separation.** No organization scores work for profiles it operates. An operator never scores anything, and work an operator writes (its own assessments and its comprehension checks) is scored only by a scorer. A central scorer is a separate organization from every operator whose students it scores, on separate infrastructure with no shared logs, and is audited like an operator. Vendors that are not operators may score their own assessments.
+- **P8 Scoring separation.** No organization scores work for profiles it operates. An operator never scores anything, and work an operator writes (its own assessments and its comprehension checks) is scored only by a scorer. A central scorer is a separate organization from every operator whose students it scores, on separate infrastructure with no shared logs, and is audited like an operator. Vendors that are not operators may score their own assessments. Practice marked in the student's own browser is not scoring (Practice).
 
 ### Threat model
 
@@ -292,7 +292,7 @@ POST /profiles
 
 ## Comprehension checks
 
-Comprehension checks are scoring packages, written by the operator (or by anyone it chooses) and run by a scorer, so the operator never sees a check's answers or score.
+Comprehension checks are optional graded quizzes at the end of a chapter. They are scoring packages, written by the operator (or by anyone it chooses) and run by a scorer, so the operator never sees a check's answers or score. An operator need not offer any: a chapter without a check is graded by completion (University connector, Grades), and ungraded self-tests belong in Practice, which needs no scorer.
 
 1. The operator registers a vendor ID for its checks (a `vendor_key` entry with its `operator_id`, so connectors know the vendor is the operator) and registers each check as a scoring package (Scoring packages) with `kind: "check"` and the check's `book`, `edition` and `chapter`.
 2. The catalog lists the check for its chapter as `check_id` and `check_vendor_id`.
@@ -305,6 +305,16 @@ Requirements:
 - Item types limited to multiple choice, numeric and short fixed responses, so answers do not invite identifying text.
 - No plaintext answers or scores in databases, logs, caches or analytics, at the scorer or anywhere else. Audits confirm this.
 - Item-level results are included in the encrypted record so the university can handle inspection requests and grade appeals.
+
+## Practice
+
+A book may include practice problems that the student's own browser marks. Practice is for learning: it never counts toward a grade, so it needs no vendor, scorer or authorization.
+
+- **In the bundle.** A practice set is an ordinary bundle file, listed in `files` with `media_type` `application/json`: `{ format: "pac-practice/1", items }`. Its items follow the item API's kinds and content rules (Item API), and each also carries its `answer` (the choice index or indexes, the number, or the accepted text), `tolerance` for a numeric item if needed, and optionally an `explanation` in the same Markdown subset. The publisher signs it with the rest of the bundle, so the client checks its hash like any other file.
+- **In the chapter.** An element with a `data-practice` attribute, the set's path relative to the chapter file, marks where the set appears: `<div data-practice="practice/ch3-1.json"></div>`. The client splits the chapter there, as for an assessment in a reading, and draws the items itself in the reading's type and layout. It ignores a `data-practice` that does not name a practice file in the manifest.
+- **Marked in the browser.** The client compares each answer with the set's own and shows the result and any explanation at once. Anyone who reads the bundle can read the answers, which is why practice never counts.
+- **Nothing leaves the browser.** Practice answers and marks are not events. The client sends them to no operator, vendor, scorer, publisher or connector, and its requests for practice files carry no code or lookup ID. A student with a hub may keep them there, encrypted and labelled as practice, and get feedback on them with their own AI allowance (Student hubs).
+- **Not scoring.** Because practice leaves no record outside the student's own browser and hub and never reaches a grade, marking it is not scoring under P8, whoever wrote it.
 
 ## Assessment vendor integration
 
@@ -355,6 +365,7 @@ Vendors integrate once through the shared registries, receive no identity or loo
 - **Items.** `POST /pac/v1/items` with `{ authorization }` returns `{ items: [...] }`. Each item has `id`, `kind` (`choice`, `multi_choice`, `numeric` or `short`), `prompt`, and either `choices` (for choice kinds) or `max_length` (for `short`, at most 40 characters).
 - **Answers.** `POST /pac/v1/answers` with `{ authorization, answers: [{ id, value }] }` returns `{ status: "received" }`. Scores never come back on this path; they arrive only as a sealed result in the feed.
 - **Content.** Prompts and choices are plain text or a published Markdown subset with no links, scripts or remote images. Images are inline data URLs up to a published size limit, so rendering an item never contacts another host.
+- **Audio.** An item may carry `audio`, a recording of its prompt, and a choice item may carry `choice_audio`, an array the length of `choices` with a recording or `null` for each. A recording is `{ media_type, data }`, with `media_type` `audio/mpeg` or `audio/mp4` and the clip inline as base64, up to a published size limit, so playing it contacts no other host. The client plays recordings as it plays narration (Narration): from memory, outside any frame, only when the student asks, and without recording that they were played. Audio is optional, and a client never reads an item aloud with the browser's own speech engine, which may send the text to an outside service.
 
 ### Assessments in a reading
 
@@ -367,7 +378,7 @@ An instructor may place a vendor's assessment at a point inside a chapter, so th
 - **Starting.** An embedded assessment appears closed, showing its name and vendor. The client requests the authorization only when the student opens it, so reading past it asks the operator for nothing. From there the assessment flow is unchanged: the same per-assessment key, authorization, transport and sealed result, and unlimited attempts.
 - **Grading.** Each embedded assessment either counts toward the reading's grade or has its own gradebook column (University connector, Grades).
 - **Editions.** At the edition prompt, the connector checks each embedded assessment's point against the new edition in the catalog and lists any it cannot find, so the instructor can move them. Until then, those assessments show at the end of the chapter.
-- **The chapter's own check** stays at the end of the chapter, as before (Comprehension checks).
+- **The chapter's own check**, if it has one, stays at the end of the chapter (Comprehension checks).
 
 ### Registries
 
@@ -682,7 +693,7 @@ A student who runs a UseMyCloud personal hub can link it to course mode. A hub i
 - The display name, synced across devices.
 - Notes, highlights and reading progress.
 - Decrypted copies of the student's own results. The client pulls these from the results feed and writes them to the hub, giving the student a portfolio that outlasts the term and the operator itself.
-- Practice feedback generated with the student's own Workers AI allowance, labeled as ungraded.
+- Practice answers and marks (Practice), and feedback on them generated with the student's own Workers AI allowance, labeled as ungraded.
 
 Course codes are not stored in the hub. Each device still receives the code from the LMS link.
 
@@ -802,7 +813,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 ### Data handling
 
 - No plaintext event or score storage; verified by audit.
-- No scoring. Assessments and comprehension checks the operator writes are scored by a scorer (P8), and the operator offers no endpoint that receives answers.
+- No scoring. Assessments and comprehension checks the operator writes are scored by a scorer (P8), and the operator offers no endpoint that receives answers. Practice is marked in the student's browser and never reaches the operator (Practice).
 - Encrypted backups follow the same expiry schedule as live data.
 - A published list of subprocessors (hosting, CDN, relay).
 - No monetization of course-mode data in any form.
@@ -856,7 +867,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
-- Should the client read an embedded assessment's prompts aloud? Recorded narration comes from the publisher's bundle and vendor items have none, while a browser's own speech engine may send the text to an outside service.
+- Settled December 29, 2026: vendors may record audio for their own items, and clients play it as they play narration; no client reads items aloud with the browser's speech engine (Item API).
 - Should publishers be able to suggest points for assessments, or ship assessments in a bundle, as well as instructors placing them?
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from the operator, but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.

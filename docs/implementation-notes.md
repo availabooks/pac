@@ -217,5 +217,5 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - A final read of the word lists (22 less familiar words remain in `nouns1`), and freezing word lists v1 and the schemas.
 - Inside checks for connectors (egress, retention, code storage) need an operator's cooperation or an audit; the suite checks only what is reachable from outside.
 - Independent witnesses (run by other organizations), and proofs for verifiers that do not read the whole log.
-- Option C (item API over OHTTP), assessments placed inside a chapter (spec 2026-12-29), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
+- Option C (item API over OHTTP), assessments placed inside a chapter, item audio and practice sets (spec 2026-12-29), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
   student hub extension.
