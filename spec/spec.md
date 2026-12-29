@@ -356,6 +356,19 @@ Vendors integrate once through the shared registries, receive no identity or loo
 - **Answers.** `POST /pac/v1/answers` with `{ authorization, answers: [{ id, value }] }` returns `{ status: "received" }`. Scores never come back on this path; they arrive only as a sealed result in the feed.
 - **Content.** Prompts and choices are plain text or a published Markdown subset with no links, scripts or remote images. Images are inline data URLs up to a published size limit, so rendering an item never contacts another host.
 
+### Assessments in a reading
+
+An instructor may place a vendor's assessment at a point inside a chapter, so the student meets it while reading instead of as a separate item. Course mode shows it in the flow of the reading, in the book's own look where the vendor allows.
+
+- **Placing.** A reading placement for one chapter may carry embedded assessments (`pac_embeds`, Placement parameters). Each names a vendor, an assessment, a point in the chapter, and how it is graded. Like any placement, it holds no code, student data or operator address.
+- **Points.** A point is the `id` of an element that is a child of the chapter's `body` in the signed bundle, and the assessment appears after that element; `end` means after the chapter's last element. The operator's catalog lists the points each chapter offers as `{ id, label }`, the label taken from the element's text (such as a section heading), so the Deep Linking picker can offer "after 3.2 Pond edges". Publishers should give headings and sections IDs that stay the same from edition to edition.
+- **Showing.** The client splits the chapter after each point used and shows the parts in consecutive frames under the same rules (Chapter display), with each assessment between them. Narration plays across the parts in order. A point the edition shown does not have puts its assessment at the end of the chapter.
+- **One look.** For a vendor with an item API (option C), the client draws the items itself, in the reading's type and layout, with no vendor code on the page. A vendor or scorer that uses option A appears as its frame in the same place, sized to its content.
+- **Starting.** An embedded assessment appears closed, showing its name and vendor. The client requests the authorization only when the student opens it, so reading past it asks the operator for nothing. From there the assessment flow is unchanged: the same per-assessment key, authorization, transport and sealed result, and unlimited attempts.
+- **Grading.** Each embedded assessment either counts toward the reading's grade or has its own gradebook column (University connector, Grades).
+- **Editions.** At the edition prompt, the connector checks each embedded assessment's point against the new edition in the catalog and lists any it cannot find, so the instructor can move them. Until then, those assessments show at the end of the chapter.
+- **The chapter's own check** stays at the end of the chapter, as before (Comprehension checks).
+
 ### Registries
 
 - Each vendor publishes an Ed25519 result-signing key once, in the shared vendor key registry. The steward runs this registry, not any operator.
@@ -549,7 +562,7 @@ Because the connector runs under the university's control, it acts for the insti
 - **Copy-forward.** Placements survive the LMS's own course copy. A copied course gets fresh codes and seats when students first launch it, so a returning student cannot be linked to an earlier attempt.
 - **Edition prompt.** The first time an instructor opens a reading placement in a course (a new course, or one copied from an earlier term) and the operator's catalog has a newer edition of that book, the connector lists every reading of that book in the course that would change and asks once whether to move or keep. Editions compare numerically by dot-separated parts (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
 - **Retrieval and grades.** It pulls the results feed by snapshot or prefix and decrypts and verifies results, and accepts results from its university's own scorer, if it has one (University-hosted scorers). It may re-run scorer results (Re-run check). It writes scores to the gradebook through LTI Assignment and Grade Services.
-- **Grades.** A graded reading placement scores the best comprehension-check result for its chapter as a percentage, or 100 once the chapter is marked complete if it has no check. A graded assessment placement scores the best result as a percentage. Attempts are unlimited in protocol v1, and the connector says so ("students may retake; the best score counts") when an instructor places a graded item.
+- **Grades.** A graded reading placement scores the best comprehension-check result for its chapter as a percentage, or 100 once the chapter is marked complete if it has no check. When a reading has embedded assessments that count toward it, its grade is the average of that score and each one's best result as a percentage, weighted equally. An embedded assessment with its own column is graded like an assessment placement, in a line item the connector creates through Assignment and Grade Services on the reading's resource link, with `<vendor-id>/<assessment-id>` as its `resourceId`. A graded assessment placement scores the best result as a percentage. Attempts are unlimited in protocol v1, and the connector says so ("students may retake; the best score counts") when an instructor places a graded item.
 - **Seat tokens.** In phase 2, it runs the blind-token service.
 - **Student rights.** It supports inspection and amendment requests from decrypted data.
 
@@ -560,7 +573,7 @@ Because the connector runs under the university's control, it acts for the insti
 - The client release manifest and the pinned client hash.
 - The operator's authorization-signing key, checked against the operator registry.
 - In phase 2, the seat-token issuer key and seat-purchase endpoint.
-- A catalog URL listing the books, editions and vendors the operator offers.
+- A catalog URL listing the books, editions and vendors the operator offers, and for each chapter the points where an assessment may be placed (Assessments in a reading).
 
 Each operator also publishes `operator.json` on its API (`operator_id`, `course_mode_origin`, `feed_endpoint`, `catalog_url`, `client_manifest_url`, `auth_key` with `key_id` and `public_key`, and `profile_expiry_days`). The connector takes the course-mode origin, feed endpoint and key from the registry's operator entry (and the catalog and manifest URLs when the entry has them), refuses an operator the registry does not list, and uses `operator.json` only for the rest.
 
@@ -623,13 +636,14 @@ Connectors store placements as LTI resource links with these custom parameters, 
 
 - `pac_kind`: `reading` or `assessment`.
 - Readings: `pac_book`, `pac_edition`, and optionally `pac_chapter`.
+- Embedded assessments, on a reading with `pac_chapter`: optionally `pac_embeds`, a JSON array of `{ vendor, assessment, at, grade }`, where `at` is a point (Assessments in a reading) and `grade` is `reading` (counts toward the reading) or `own` (its own column).
 - Assessments: `pac_vendor` and `pac_assessment`.
 
 No other PAC data goes in custom parameters, and never a code, lookup ID or operator address.
 
 ### Launch
 
-- Show the launch link with the code (and seat token, in phase 2) in the URL fragment: `c` (code), `t` (seat token), `s` (the university's own scorer, if it has one), and for readings `e` (edition) and `ch` (chapter), as in `/book/<book-id>#c=…&e=1.0&ch=3`; assessments open `/assessment/<vendor-id>/<assessment-id>#c=…`. Edition and chapter are not secret, but the fragment keeps them out of operator logs.
+- Show the launch link with the code (and seat token, in phase 2) in the URL fragment: `c` (code), `t` (seat token), `s` (the university's own scorer, if it has one), and for readings `e` (edition), `ch` (chapter) and, when the placement has embedded assessments, `q` (the `pac_embeds` list without `grade`, as base64url canonical JSON), as in `/book/<book-id>#c=…&e=1.0&ch=3`; assessments open `/assessment/<vendor-id>/<assessment-id>#c=…`. Edition and chapter are not secret, but the fragment keeps them out of operator logs.
 - Show the code words beside the link.
 - Any LTI launch ends at the university connector, which then sends the browser to the operator with a plain link. Operators are never LTI tools, so no course context or user ID reaches them.
 - Never put the student's name or any other LMS data in the link.
@@ -842,6 +856,8 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
+- Should the client read an embedded assessment's prompts aloud? Recorded narration comes from the publisher's bundle and vendor items have none, while a browser's own speech engine may send the text to an outside service.
+- Should publishers be able to suggest points for assessments, or ship assessments in a bundle, as well as instructors placing them?
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from the operator, but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
 
