@@ -2,6 +2,10 @@
 // pacport-registry: maintain a steward-signed registry list (development and pilot use).
 //   keygen <key-file>
 //   entry <type> --key-file <subject-key> --valid-from YYYY-MM-DD --field name=value ... [--json-field name=<json>] > signed-entry.json
+//   approve <package-id> --key-file <publisher-key> --publisher <id> --book <id> --edition <x.y> [--edition ...]
+//       --vendor <id> --assessment <id> --author-consents [--valid-from YYYY-MM-DD] > signed-entry.json
+//       a publisher's approval of one exact scoring package for its book; the publisher keeps the author's consent on file.
+//       To withdraw it, the steward runs: revoke <the approval's id> --from ...
 //   list-from-log <log-dir> --steward-key <file> --origin <origin> --list <registry.json>
 //   countersign <signed-entry.json> --steward-key <file> --list <registry.json> [--issued YYYY-MM-DD]
 //   revoke <key-id> --from YYYY-MM-DD --reason <text> --steward-key <file> --list <registry.json>
@@ -26,6 +30,7 @@ import { submitCheckpoint } from '../src/witness.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { values: o, positionals: p } = parseArgs({ args: rest, allowPositionals: true, options: {
+  publisher: { type: 'string' }, book: { type: 'string' }, edition: { type: 'string', multiple: true }, vendor: { type: 'string' }, assessment: { type: 'string' }, 'author-consents': { type: 'boolean' },
   'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true }, 'json-field': { type: 'string', multiple: true },
   'steward-key': { type: 'string' }, list: { type: 'string' }, issued: { type: 'string' }, from: { type: 'string' },
   reason: { type: 'string' }, 'steward-public': { type: 'string' }, origin: { type: 'string' }, out: { type: 'string' },
@@ -49,6 +54,11 @@ try {
     const fields = Object.fromEntries((o.field ?? []).map((f) => [f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1)]));
     for (const f of o['json-field'] ?? []) fields[f.slice(0, f.indexOf('='))] = JSON.parse(f.slice(f.indexOf('=') + 1));
     process.stdout.write(JSON.stringify(await makeEntry(p[0], readKey(o['key-file']), fields, o['valid-from'] ?? today())) + '\n');
+  } else if (cmd === 'approve') {
+    if (!p[0] || !o['key-file'] || !o.publisher || !o.book || !o.edition || !o.vendor || !o.assessment) die('usage: approve <package-id> --key-file <file> --publisher <id> --book <id> --edition <x.y> --vendor <id> --assessment <id> --author-consents');
+    if (!o['author-consents']) die('an approval needs the author too: add --author-consents once the author has agreed in writing');
+    process.stdout.write(JSON.stringify(await makeEntry('assessment_approval', readKey(o['key-file']), { publisher_id: o.publisher, book_id: o.book, editions: o.edition,
+      vendor_id: o.vendor, assessment_id: o.assessment, package: p[0], approved_by: ['author', 'publisher'] }, o['valid-from'] ?? today())) + '\n');
   } else if (cmd === 'countersign') {
     const signed = JSON.parse(readFileSync(p[0], 'utf8'));
     const steward = readKey(o['steward-key']);
@@ -122,5 +132,5 @@ try {
     const note = await submitCheckpoint({ url: o['witness-url'], note: readFileSync(join(p[0], 'checkpoint'), 'utf8'), leaves: leafHashes, witness });
     writeFileSync(join(p[0], 'checkpoint'), note);
     console.log(`cosigned by ${witness.name} at ${leafHashes.length} entries`);
-  } else die('commands: keygen, entry, list-from-log, countersign, revoke, verify, log, verify-log, witness, submit-witness');
+  } else die('commands: keygen, entry, approve, list-from-log, countersign, revoke, verify, log, verify-log, witness, submit-witness');
 } catch (e) { die(e.message); }

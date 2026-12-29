@@ -289,11 +289,12 @@ async function chapter(course, n) {
   const checkId = chk?.check_id && chk.check_vendor_id ? chk.check_id : null;
   const save = (change) => { course = change(course); return courses.put(course); };
   const panels = new Map();
+  const reg = course.embeds?.[n]?.length ? await vendorRegistry() : null;
   for (const e of course.embeds?.[n] ?? []) {
     const offer = cat.assessments?.find((a) => a.vendor_id === e.vendor && a.assessment_id === e.assessment);
     const key = `${e.vendor}/${e.assessment}`;
     if (offer) await save((c) => ({ ...c, assessments: { ...c.assessments, [key]: { ...c.assessments?.[key], title: offer.title, chapter: n } } }));
-    panels.set(e.at, [...(panels.get(e.at) ?? []), embedPanel(() => course, save, m, e, offer)]);
+    panels.set(e.at, [...(panels.get(e.at) ?? []), embedPanel(() => course, save, m, e, offer && { ...offer, vendor_name: reg?.vendorKeys(e.vendor, today())[0]?.name ?? offer.vendor_name })]);
   }
   const status = h('p', { role: 'status', class: 'status' });
   const markBtn = h('button', { class: 'primary', onclick: async () => {
@@ -320,6 +321,13 @@ async function chapter(course, n) {
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
       idx < m.toc.length - 1 && h('button', { onclick: () => chapter(course, m.toc[idx + 1].chapter) }, 'Next →')),
     status, annotations.list));
+}
+
+/** The name of the book's publisher, if the registry shows that it approved this exact package for this edition. */
+async function approvedBy(m, e, pkg) {
+  const reg = pkg && m.signer && await vendorRegistry();
+  if (!reg?.approvalFor({ publisherId: m.signer, book: m.book_id, edition: m.edition, vendorId: e.vendor, assessmentId: e.assessment, pkg }, today())) return null;
+  return reg.publisher(m.signer, today()).name;
 }
 
 /**
@@ -351,6 +359,9 @@ function embedPanel(current, save, m, e, offer) {
         button.hidden = false;
       } });
       body.replaceChildren(...panel.nodes);
+      // The registry's word only, for the package the student is about to take: never the operator's or the vendor's.
+      const publisher = await approvedBy(m, e, panel.package);
+      badge.replaceChildren(...(publisher ? [h('p', { class: 'approved' }, `✓ ${S.approvedBy(publisher)}`)] : []));
       button.hidden = true;
     } catch (err) {
       body.replaceChildren(h('p', {}, err.shown ?? S.offline));
@@ -431,7 +442,7 @@ async function scoredFrame(course, o) {
  * Gets an authorization and gives the assessment, for a page or a place in a chapter: drawn here when the vendor scores
  * it and has an item API, otherwise in the frame the operator named, with the authorization handed over by postMessage.
  * If it can't be started, throws an error whose `shown` is what to tell the student.
- * @returns {Promise<{ nodes: Node[] }>}
+ * @returns {Promise<{ nodes: Node[], package?: string }>} package: the scoring package it was authorized for
  */
 async function scoredPanel(course, o) {
   let auth;
@@ -442,9 +453,9 @@ async function scoredPanel(course, o) {
     ak.secret.fill(0);
     auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
   } catch (e) { throw Object.assign(new Error('not_started'), { shown: e.status === 404 ? S.assessmentUnavailable : S.offline }); }
-  let byScorer = true;
-  try { byScorer = !!decodeAuthorization(auth.authorization).claims?.package; } catch { /* use the frame */ }
-  if (!byScorer) {
+  let pkg;
+  try { pkg = decodeAuthorization(auth.authorization).claims?.package; } catch { pkg = 'unread'; /* use the frame */ }
+  if (!pkg) {
     const reg = await vendorRegistry();
     if (itemApiEntry(reg, o.vendorId, today())) return drawnItems(o, auth, reg);
   }
@@ -470,7 +481,7 @@ async function scoredPanel(course, o) {
     }
   };
   addEventListener('message', onMessage);
-  return { nodes: [frame, status] };
+  return { nodes: [frame, status], package: pkg };
 }
 
 /** Option C: the vendor's items, drawn in the book's own look, with no vendor code on the page. They appear once fetched. */

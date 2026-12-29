@@ -43,6 +43,7 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .joined .chapter-frame { height: var(--height, 20rem); }
 .embed { margin: 1rem; padding: 1rem; border: 2px solid var(--brand); border-radius: var(--radius); background: var(--bg); }
 .embed h2 { margin: 0 0 .3rem; font-size: 1.15rem; }
+.embed .approved { color: #1d6a34; font-weight: 600; }
 .embed .actions { margin: .6rem 0 0; }
 .embed .vendor-frame { height: 24rem; }
 .embed p { margin: .3rem 0; }

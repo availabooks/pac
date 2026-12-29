@@ -274,14 +274,38 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
 <p class="muted">A placement names only the book, edition and chapter, or the vendor and assessment. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
   }
 
+  /**
+   * The offered assessments whose current scoring package the book's publisher has approved for this edition, with the
+   * publisher's name (spec: Assessment approvals). From the registry only; without one, none.
+   * @returns {Promise<Map<any, string>>}
+   */
+  async function approvals(b, assessments) {
+    const found = new Map();
+    try {
+      const reg = await registry?.load(), date = today();
+      if (!reg?.entries.some((e) => e.type === 'assessment_approval' && e.book_id === b.book_id)) return found;
+      const publisherId = await operators.signerOf(operatorFor(), b.book_id, b.edition);
+      for (const a of publisherId ? assessments : []) {
+        const pkg = reg.packagesFor(a.vendor_id, a.assessment_id, date)[0]?.package;
+        if (reg.approvalFor({ publisherId, book: b.book_id, edition: b.edition, vendorId: a.vendor_id, assessmentId: a.assessment_id, pkg }, date)) found.set(a, reg.publisher(publisherId, date).name);
+      }
+    } catch (e) { console.error('approvals unreadable:', e.code ?? e.message); }
+    return found;
+  }
+
   /** The second screen: vendors' assessments at places inside the chosen chapter. */
-  function embedPicker(cat, dl, item, graded) {
+  async function embedPicker(cat, dl, item, graded) {
     const { ch, b } = chapterItem(cat, item);
+    const approved = await approvals(b, cat.assessments);
+    // The vendor's own name: the catalog may give the name of the scorer that runs its package.
+    const reg = await registry?.load().catch(() => null);
+    const from = (a) => reg?.vendorKeys(a.vendor_id, today())[0]?.name ?? a.vendor_name ?? a.vendor_id;
+    const offered = [...cat.assessments].sort((x, y) => Number(approved.has(y)) - Number(approved.has(x)));
     return page('Assessments in this chapter', `<h1>Assessments in ${esc(ch.title)}</h1>
 <p>Students meet each assessment while they read, at the place you choose. ${esc(b.title)} itself doesn’t change.</p>
 <form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${esc(dl)}"><input type="hidden" name="item" value="${esc(item)}"><input type="hidden" name="embeds" value="1">${graded ? '<input type="hidden" name="graded" value="1">' : ''}
 <table><tr><th>Assessment</th><th>Place</th><th>Grade</th></tr>
-${cat.assessments.map((a) => { const key = `${a.vendor_id}/${a.assessment_id}`; return `<tr><td>${esc(a.title)} <span class="muted">(${esc(a.vendor_name ?? a.vendor_id)})</span></td><td>${placeSelect(`at:${key}`, `Place for ${a.title}`, ch.points ?? [], 'Don’t include')}</td>
+${offered.map((a) => { const key = `${a.vendor_id}/${a.assessment_id}`; return `<tr><td>${esc(a.title)} <span class="muted">(${esc(from(a))})</span>${approved.has(a) ? `<br><strong class="ok">✓ Approved by the author and ${esc(approved.get(a))}</strong>` : ''}</td><td>${placeSelect(`at:${key}`, `Place for ${a.title}`, ch.points ?? [], 'Don’t include')}</td>
 <td><select name="${esc(`grade:${key}`)}" aria-label="${esc(`Grade for ${a.title}`)}"><option value="reading">Counts toward the reading</option><option value="own">Has its own column</option></select></td></tr>`; }).join('')}</table>
 <p class="muted">When an assessment counts toward the reading, the reading’s grade is the average of its own score (the comprehension check, or completion) and each such assessment’s best score.</p>
 <p><button class="primary">Add to course</button></p></form>`);

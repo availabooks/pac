@@ -10,7 +10,7 @@
  */
 import { canonicalJson, fromB64u, keyId, publicKeyFor, signCanonical, toB64u, verifyCanonical, PacError } from '@pacport/core';
 
-export const TYPES = ['vendor_key', 'operator', 'publisher_key', 'scorer', 'scoring_package', 'revocation'];
+export const TYPES = ['vendor_key', 'operator', 'publisher_key', 'scorer', 'scoring_package', 'assessment_approval', 'revocation'];
 export const SCORER_KINDS = ['central', 'enclave', 'university'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -23,8 +23,11 @@ const REQUIRED = {
   publisher_key: ['publisher_id', 'name'],
   scorer: ['scorer_id', 'name', 'origin', 'kind'],
   scoring_package: ['vendor_id', 'assessment_id', 'package'],
+  assessment_approval: ['publisher_id', 'book_id', 'vendor_id', 'assessment_id', 'package'],
   revocation: ['revoked_key_id', 'revoked_from', 'reason'],
 };
+
+const approvalId = (f, from) => `assessment_approval:${f.publisher_id}:${f.book_id}:${String(f.package ?? '').slice(0, 16)}:${from}`;
 
 /**
  * Builds an entry for a key. For revocations, `secret` is the steward key (the revoked key's holder may be gone).
@@ -34,6 +37,12 @@ export async function makeEntry(type, secret, fields, validFrom) {
   if (!TYPES.includes(type)) throw new PacError('invalid_entry', 'type');
   const pub = publicKeyFor(secret);
   const kid = await keyId(pub);
+  if (type === 'assessment_approval') {
+    // Signed by the publisher's key, for one exact package: a publisher may approve several, and again after withdrawing one.
+    const entry = { type, id: approvalId(fields, validFrom), public_key: toB64u(pub), key_id: kid, valid_from: validFrom, ...fields };
+    checkEntry(entry);
+    return { entry, subject_sig: signCanonical(entry, secret) };
+  }
   const idPart = fields.scorer_id ?? fields.vendor_id ?? fields.operator_id ?? fields.publisher_id ?? fields.revoked_key_id;
   // A scoring package is signed by its vendor's key, so its ID names the package, not the key.
   const tail = type === 'scoring_package' ? String(fields.package ?? '').slice(0, 16) : kid.slice(0, 16);
@@ -56,6 +65,14 @@ export function checkEntry(e) {
     // Outside services are planned for a later version; protocol v1 packages use none.
     if (!Array.isArray(e.services) || e.services.length) throw new PacError('invalid_entry', 'services');
     if (e.id !== `scoring_package:${e.vendor_id}:${e.package.slice(0, 16)}`) throw new PacError('invalid_entry', 'id');
+  }
+  if (e.type === 'assessment_approval') {
+    for (const f of ['publisher_id', 'book_id', 'vendor_id', 'assessment_id']) if (!ID.test(e[f])) throw new PacError('invalid_entry', f);
+    if (!HEX64.test(e.package)) throw new PacError('invalid_entry', 'package');
+    if (!Array.isArray(e.editions) || !e.editions.length || !e.editions.every((x) => typeof x === 'string' && x)) throw new PacError('invalid_entry', 'editions');
+    // The author and the publisher, both: neither alone is an approval.
+    if (JSON.stringify(e.approved_by) !== '["author","publisher"]') throw new PacError('invalid_entry', 'approved_by');
+    if (e.id !== approvalId(e, e.valid_from)) throw new PacError('invalid_entry', 'id');
   }
   for (const f of ['origin', 'course_mode_origin', 'feed_endpoint', 'item_api_url', 'ohttp_config_url', 'client_manifest_url', 'catalog_url'])
     if (e[f] !== undefined && !/^https:\/\/[^\s/;,'"]+(\/[^\s]*)?$/.test(e[f])) throw new PacError('invalid_entry', f);
@@ -119,8 +136,8 @@ function registryView(entries, issued, rejected) {
     const prev = revokedFrom.get(e.revoked_key_id);
     if (!prev || e.revoked_from < prev) revokedFrom.set(e.revoked_key_id, e.revoked_from);
   }
-  // Scoring packages are signed with their vendor's key and are looked up by package ID, not key ID.
-  const byKey = new Map(entries.filter((e) => e.type !== 'revocation' && e.type !== 'scoring_package').map((e) => [e.key_id, e]));
+  // Scoring packages and approvals are signed with their vendor's or publisher's key, and register no key themselves.
+  const byKey = new Map(entries.filter((e) => !['revocation', 'scoring_package', 'assessment_approval'].includes(e.type)).map((e) => [e.key_id, e]));
   /** Is this key valid for a record dated `date`? valid_from <= date < revoked_from. */
   const validAt = (kid, date) => {
     const e = byKey.get(kid);
@@ -143,6 +160,23 @@ function registryView(entries, issued, rejected) {
     if (!v.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== e.vendor_id) return undefined;
     return e;
   }
+  /**
+   * The approval of a package for an edition of a book by the publisher that signed the book, if it is valid for `date`:
+   * on or after its valid_from, not withdrawn (a revocation naming its id), signed by that publisher's key, and for a
+   * package that is itself still registered for that assessment (spec: Assessment approvals).
+   */
+  function approvalFor({ publisherId, book, edition, vendorId, assessmentId, pkg }, date) {
+    const p = pkg && packageEntry(pkg, date);
+    if (!p || p.vendor_id !== vendorId || p.assessment_id !== assessmentId) return undefined;
+    return entries.find((e) => {
+      if (e.type !== 'assessment_approval' || e.package !== pkg || e.publisher_id !== publisherId || e.book_id !== book || !e.editions.includes(edition)
+        || e.vendor_id !== vendorId || e.assessment_id !== assessmentId || date < e.valid_from) return false;
+      const r = revokedFrom.get(e.id);
+      if (r && date >= r) return false;
+      const v = validAt(e.key_id, date);
+      return v.ok && v.entry.type === 'publisher_key' && v.entry.publisher_id === e.publisher_id;
+    });
+  }
   const publisher = (publisherId, date) => entries.filter((e) => e.type === 'publisher_key' && e.publisher_id === publisherId && validAt(e.key_id, date).ok)
     .reduce((best, e) => (!best || e.valid_from >= best.valid_from ? e : best), undefined);
   return {
@@ -158,6 +192,7 @@ function registryView(entries, issued, rejected) {
       .sort((a, b) => (a.valid_from < b.valid_from ? 1 : -1))[0],
     scorers: (date) => entries.filter((e) => e.type === 'scorer' && validAt(e.key_id, date).ok),
     packageEntry: (pkg, date) => packageEntry(pkg, date),
+    approvalFor,
     packagesFor: (vendorId, assessmentId, date) => entries.filter((e) => e.type === 'scoring_package' && e.vendor_id === vendorId
       && e.assessment_id === assessmentId && packageEntry(e.package, date)).sort((a, b) => (a.valid_from < b.valid_from ? 1 : -1)),
     /** P8: a vendor run by an operator. Its results count only when a scorer signed them. */

@@ -73,6 +73,7 @@ export const S = {
   start: 'Start',
   tryAgain: 'Try again',
   byVendor: (n) => `Provided by ${n}. It doesn’t learn who you are.`,
+  approvedBy: (publisher) => `Approved by the author and ${publisher}`,
   submitted: 'Submitted. Your score goes to your school and will show here once it arrives.',
   submittedShort: 'Submitted, score pending',
   assessmentUnavailable: 'This assessment isn’t available right now. Please tell your instructor.',
