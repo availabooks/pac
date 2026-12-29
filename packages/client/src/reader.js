@@ -55,7 +55,7 @@ export function cleanAttributes(doc) {
 }
 
 // A part of a chapter is as tall as its text, so its styles may not make it as tall as its frame.
-const PART = '<style>html, body { height: auto !important; min-height: 0 !important; max-height: none !important; } html { overflow-y: hidden !important; }</style>';
+const PART = '<style>html, body { height: auto !important; min-height: 0 !important; max-height: none !important; } body { margin-block: 0 !important; padding-block: 1rem !important; } html { overflow-y: hidden !important; }</style>';
 
 /**
  * The elements the points' assessments follow (spec: Assessments in a reading). A point the chapter doesn't have, or that
@@ -120,7 +120,7 @@ export async function chapterParts(m, chapter, title, points = []) {
   const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
   for (const link of doc.querySelectorAll('link')) {
     const href = link.getAttribute('href');
-    if (link.rel === 'stylesheet' && href && !/^[a-z]+:/i.test(href)) {
+    if (link.rel === 'stylesheet' && href && m.files.some((f) => f.path === dir + href)) {
       const { bytes: css } = await verifiedFile(m, dir + href);
       const style = doc.createElement('style');
       style.textContent = fromUtf8(css).replace(/url\([^)]*\)/g, 'none');
@@ -130,7 +130,7 @@ export async function chapterParts(m, chapter, title, points = []) {
   for (const img of doc.querySelectorAll('img')) {
     const src = img.getAttribute('src');
     img.removeAttribute('srcset');
-    if (src && !/^[a-z]+:/i.test(src)) {
+    if (src && m.files.some((f) => f.path === dir + src)) {
       const f = await verifiedFile(m, dir + src);
       img.setAttribute('src', dataUrl(f.bytes, f.type));
     } else img.remove();

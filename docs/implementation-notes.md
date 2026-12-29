@@ -161,6 +161,33 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   depends on the browser's caret browsing; a note on the whole chapter needs no selection. The sandbox change should
   have an outside security review before a certified operator relies on it.
 
+## Assessments inside a chapter
+
+- **Once each.** A chapter may hold an assessment only once, and at most 20 in all: a result does not say where in the
+  chapter it was taken. A list that is not well formed is left out (the connector records it) and the reading still opens.
+- **Kept by the connector.** `pac_embeds` is read at a placement's first launch and kept, like the edition, because the
+  instructor may choose new places at the edition prompt. The client follows the launch: a course already on the device
+  takes the edition and assessments of the link it was opened with.
+- **Points in the catalog.** `chapterPoints` in `@pacport/publisher/points` lists them as a browser would read the page
+  (with parse5). They are the IDs in the signed file, though narration later gives passages IDs of their own.
+- **One scroll.** Without assessments a chapter is still one frame that scrolls. With them, each part's frame is as tall as
+  its text inside a box that scrolls. The parts run no scripts and some browsers send no events from them, so the client
+  measures them four times a second. CSS counters start again in each part.
+- **Notes.** A note's place counts the text of the whole chapter across its parts, so splitting a chapter, or changing
+  where it is split, moves nothing. One highlight can't cross an assessment, because a selection can't.
+- **Columns.** The connector makes an assessment's own column when an instructor opens the reading or at the next sync,
+  after looking for one with the same `resourceId` on the same resource link. It needs the AGS `lineitem` scope and the
+  launch's `lineitems` address. Tested against a mock LMS, not yet a real Canvas.
+- **The vendor's name** comes from the registry, because the catalog may name the scorer that runs the package.
+
+## Assessment approvals
+
+- **When it shows.** The student sees it once the assessment is opened, because it covers the package in the authorization.
+  The connector's picker shows it for the newest registered package, the one operators use.
+- **Whose book.** The client and connector take the publisher from the registered key that signed the book's manifest, not
+  from the operator's catalog. A key built into a client release but not in the registry shows no approvals.
+- **Making one.** `pacport-registry approve`, which refuses without `--author-consents`; `revoke <approval id>` withdraws it.
+
 ## Item API (option C) choices
 
 - **Suite and messages.** Only DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-128-GCM, built from the noble
@@ -173,8 +200,8 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   bigger recording is left out.
 - **No fallback.** If the item API can't be reached, the client says so and does not fall back to the vendor's frame,
   which would show the vendor the student's network address.
-- **Not built yet.** Conformance checks for an item API vendor and for the relay; practice sets and assessments placed
-  inside a chapter, which will reuse the same item drawing.
+- **Not built yet.** Conformance checks for an item API vendor and for the relay; practice sets, which will reuse the same
+  item drawing.
 
 ## Scorers: phase A choices
 
