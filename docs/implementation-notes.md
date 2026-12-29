@@ -24,6 +24,11 @@ specification governs: where this code and [spec/spec.md](https://github.com/ava
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
 headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/availabooks/pac/tree/main/deploy/canvas-e2e).
 
+**On a branch.** As of December 29, 2026, the code for book files from a publisher's content host, assessments inside a
+chapter and assessment approvals is on the branch `publisher-served-books`, not in `main`. So are the matching change to
+`spec/schemas/v1/registry-entry.json` and a fix to the connector's move between registries. The specification and these
+notes already describe them.
+
 ## Choices written into the specification
 
 These are the places where the draft specification was silent and PacPort had to choose. All of them were written
@@ -178,6 +183,10 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **Columns.** The connector makes an assessment's own column when an instructor opens the reading or at the next sync,
   after looking for one with the same `resourceId` on the same resource link. It needs the AGS `lineitem` scope and the
   launch's `lineitems` address. Tested against a mock LMS, not yet a real Canvas.
+- **Real Canvas.** On December 29, 2026, an instructor placed two assessments in a chapter from Canvas, both counting
+  toward the reading. A student took one, and the reading's combined grade reached the gradebook.
+- **Moving to another registry.** The connector refuses a registry list older than the last it accepted, but only when both
+  come from the same steward. A cached log and a list from another steward can't be compared by date.
 - **The vendor's name** comes from the registry, because the catalog may name the scorer that runs the package.
 
 ## Assessment approvals
