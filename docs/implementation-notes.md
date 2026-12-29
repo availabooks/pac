@@ -24,11 +24,6 @@ specification governs: where this code and [spec/spec.md](https://github.com/ava
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
 headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/availabooks/pac/tree/main/deploy/canvas-e2e).
 
-**On a branch.** As of December 29, 2026, the code for book files from a publisher's content host, assessments inside a
-chapter and assessment approvals is on the branch `publisher-served-books`, not in `main`. So are the matching change to
-`spec/schemas/v1/registry-entry.json` and a fix to the connector's move between registries. The specification and these
-notes already describe them.
-
 ## Choices written into the specification
 
 These are the places where the draft specification was silent and PacPort had to choose. All of them were written
