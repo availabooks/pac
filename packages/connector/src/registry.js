@@ -46,7 +46,9 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
     const r = await egress(config.url, { headers: { accept: 'application/json' } });
     if (!r.ok) throw new Error(`registry_unavailable_${r.status}`);
     const doc = await r.json();
-    const fresh = await openRegistry(doc, stewardKey, { notBefore: row?.issued });
+    // Dates are compared only between lists from the same steward: a log's cache has no date, and another steward's says nothing.
+    const last = row && !row.checkpoint ? JSON.parse(row.doc) : null;
+    const fresh = await openRegistry(doc, stewardKey, { notBefore: last?.key_id === doc.key_id ? row.issued : undefined });
     await put.run(JSON.stringify(doc), fresh.issued, now().toISOString(), null);
     return fresh;
   }
