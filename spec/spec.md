@@ -53,7 +53,7 @@ The university is the only party that ever holds identity and activity together.
 | Operator | Runs course mode, sells seats, verifies tokens, issues vendor authorizations, relays vendor traffic, publishes the feed; never scores | Anonymous profiles (lookup ID and public keys); event timing; transient network addresses; which institutions bought seats | Student identity; which university a profile belongs to; stored event and result contents; answers and scores, including for its own assessments and comprehension checks |
 | Assessment vendor | Delivers and scores its own assessments, or writes scoring packages for a scorer to run | Scoring its own: per-assessment public key, answers, scores; network address only if loaded directly. Using a scorer: usage counts, and item statistics over at least 20 results | Student identity; lookup ID; links between one student's assessments |
 | Scorer | Runs vendors' and operators' scoring packages, shows their items, seals and signs the results | Per-assessment public key, answers, scores; network address | Student identity; lookup ID; which university a profile belongs to; links between one student's assessments |
-| Content publisher | Publishes books and signed release bundles; licenses content to operators | Its own readers; which operators it licenses | That any reader is enrolled in any course; codes; results |
+| Content publisher | Publishes books and signed release bundles; licenses content to operators; in phase 2, may sign enrollment licenses | Its own readers; which operators it licenses, and how many enrollments | That any reader is enrolled in any course; codes; results |
 | Steward | Maintains this specification, certifies operators and connectors, runs the shared registries | Certified operators, connectors and vendors | Codes, profiles and results |
 
 Availabooks is both the steward and the first content publisher. The roles are kept separate in this specification. An operator may also be a vendor, writing assessments and comprehension checks for its own courses, but then a scorer that is not the operator scores them (P8). Every flow outside the university carries only codes, public keys or ciphertext.
@@ -102,6 +102,7 @@ The protocol guarantees that identity and course activity are never held togethe
 - The operator sees network addresses transiently for rate limiting.
 - The operator serves book files, so at the moment of each request it can see which chapter, and which narration clip, went to a network address. Clips are fetched one at a time, so they show the pace of listening, not just that a chapter was opened. The requests name no profile, and the logging rules forbid keeping them with an address.
 - The university must trust that the deployed client matches the published source. Client integrity measures and client pinning make this checkable.
+- A content publisher must trust that universities run connectors that check enrollment licenses. A university that colludes with its operator, or runs an altered connector, could skip the check; the operator's license audit covers this (Paying content publishers).
 
 ### FERPA position
 
@@ -412,6 +413,7 @@ An instructor may place a vendor's assessment at a point inside a chapter, so th
   - `vendor_key`: `vendor_id`, `name`, `origin` (option A frames load `<origin>/pac/v1/frame`), and optionally `item_api_url` and `ohttp_config_url`.
   - `operator`: `operator_id`, `name`, `course_mode_origin`, `feed_endpoint`, `client_manifest_url`, optionally `catalog_url`, and in phase 2 `token_issuer_key`.
   - `publisher_key`: `publisher_id` and `name`.
+  - `license_key` (phase 2): `publisher_id`, `license_public_key` (the publisher's RSA key for blind-signing enrollment licenses), `license_key_id` (its SHA-256, in hex) and `valid_until`. Its `public_key` and `key_id` are the publisher's registered key, which makes `subject_sig`. A revocation names its `license_key_id`.
   - `scorer`: `scorer_id`, `name`, `origin` (scorer frames load `<origin>/pac/v1/frame`) and `kind` (`central`, `enclave` or `university`); `public_key` is its result-signing key. An enclave scorer adds `measurement`, the hash of its attested build.
   - `scoring_package`: `vendor_id`, `assessment_id`, `package` (the package ID), `scorers` (the scorer IDs allowed to run it) and `services` (outside services it uses; empty in protocol v1). Its `public_key` and `key_id` are the vendor's registered key, which makes `subject_sig`; its `id` is `scoring_package:<vendor-id>:<first 16 characters of the package ID>`. It is valid while that vendor key is valid.
   - `vendor_key` entries may add `operator_id`, naming the operator that runs the vendor. Results for such a vendor count only if a scorer signed them (P8).
@@ -556,9 +558,29 @@ Requirements:
 - Tokens are pure random values with no embedded metadata.
 - Seat tokens are used only for course-mode registration; vendors receive operator authorizations instead.
 
+### Enrollment licenses (phase 2)
+
+A publisher that charges per student can require an enrollment license: a blind-signed token that the publisher signs and the university's connector checks. The operator cannot make one, so it cannot enroll students the publisher was not paid for, and no one learns anything about a student. A publisher requires licenses by registering a `license_key`.
+
+1. When a university buys seats, its token service creates a random license token for each expected enrollment and blinds it under the publisher's license key (RFC 9474). License tokens are separate from seat tokens.
+2. It sends the blinded tokens to the operator with the seat purchase. The operator passes them to the publisher without naming the university.
+3. The publisher signs them and charges the operator for the number signed.
+4. The operator returns the signatures. The token service unblinds them and verifies each one against the publisher's `license_key` in the registry, never against a key the operator supplies.
+5. Before the first launch of a new enrollment, the connector assigns it one unused license from each license-requiring publisher whose books are placed in the course. Without one, it does not launch that enrollment and tells the university's administrator why.
+
+Requirements:
+
+- **One license, one enrollment.** A license covers one student in one course for one term, however many of that publisher's books the course uses. The connector never assigns a license twice. A replaced code keeps the enrollment's license; a new enrollment, including a retake, needs a new one.
+- **Licenses stay in the university.** An unblinded license is never sent to the operator, the publisher, a vendor or the student's browser. The publisher and operator only ever see blinded tokens, which cannot be matched to it.
+- **The publisher is read from the signed manifest.** The connector takes `publisher_id` from the book's signed release manifest, whose signature it checks, never from the operator's catalog alone. Otherwise an operator could hide that a book needs a license.
+- **One key for everyone.** A publisher uses one license key at a time for all operators, never one per operator or university, and replaces it each term or year.
+- **Batches hide the buyer.** Operators combine purchases before passing them on, at most once a day, and never tell the publisher which universities or how many purchases a batch holds.
+- **Running enrollments are never cut off.** An enrollment that has its license keeps working through the term, whatever happens later between operator and publisher.
+- **Topping up.** License fees are not refundable, because checking a refund would show the publisher unused licenses university by university. Universities buy for the enrollment they are sure of and top up as students arrive. The connector warns when few licenses are left.
+
 ### Refunds and reporting
 
-- Unused seats are refunded when the university presents the unused tokens for cancellation.
+- Unused seats are refunded when the university presents the unused tokens for cancellation. Enrollment license fees are not part of the refund.
 - Public reporting is aggregate only, e.g. total profiles registered per term across all customers.
 
 ## University integration requirements
@@ -575,7 +597,7 @@ The university connector is open-source software that the university deploys and
 | --- | --- | --- |
 | LMS → connector (LTI 1.3) | Both operated by the university | Yes, but it stays within the university |
 | Connector → operator's course-mode origin | Browser redirect with the code in the URL fragment | None. The code is random, and the fragment is never sent to a server |
-| Connector ← results feed | Bulk download of public ciphertext | None. The connector sends nothing out except requests for public data |
+| Connector ← results feed | Bulk download of public ciphertext | None. The connector sends nothing out except requests for public data and, in phase 2, blinded tokens |
 | Student ↔ vendor or scorer | The operator's transport options | None. Only the anonymous authorization and the student's answers |
 | University scorer → connector | Sealed results, inside the university | None beyond what the university holds anyway |
 
@@ -589,7 +611,7 @@ Because the connector runs under the university's control, it acts for the insti
 - **Edition prompt.** The first time an instructor opens a reading placement in a course (a new course, or one copied from an earlier term) and the operator's catalog has a newer edition of that book, the connector lists every reading of that book in the course that would change and asks once whether to move or keep. Editions compare numerically by dot-separated parts (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
 - **Retrieval and grades.** It pulls the results feed by snapshot or prefix and decrypts and verifies results, and accepts results from its university's own scorer, if it has one (University-hosted scorers). It may re-run scorer results (Re-run check). It writes scores to the gradebook through LTI Assignment and Grade Services.
 - **Grades.** A graded reading placement scores the best comprehension-check result for its chapter as a percentage, or 100 once the chapter is marked complete if it has no check. When a reading has embedded assessments that count toward it, its grade is the average of that score and each one's best result as a percentage, weighted equally. An embedded assessment with its own column is graded like an assessment placement, in a line item the connector creates through Assignment and Grade Services on the reading's resource link, with `<vendor-id>/<assessment-id>` as its `resourceId`. A graded assessment placement scores the best result as a percentage. Attempts are unlimited in protocol v1, and the connector says so ("students may retake; the best score counts") when an instructor places a graded item.
-- **Seat tokens.** In phase 2, it runs the blind-token service.
+- **Seat tokens and licenses.** In phase 2, it runs the blind-token service, and launches a new enrollment only with the enrollment licenses its books require (Enrollment licenses).
 - **Student rights.** It supports inspection and amendment requests from decrypted data.
 
 **Operator profile.** The connector is not tied to any operator. It holds one profile for each certified operator, taken from the steward's operator registry. The university picks an operator for the whole institution or for each course. A profile contains:
@@ -614,7 +636,7 @@ Adding an operator means adding a profile. No connector code changes.
 
 **Verifiable properties.**
 
-- **No uploads outside the university.** Apart from calls to the university's own LMS (signing keys, access tokens and grade posting), the connector's only outbound traffic is downloading public data: the configured operators' feeds and client manifests, and the steward's registry. Universities can enforce this with egress rules and confirm it in network logs.
+- **No uploads outside the university.** Apart from calls to the university's own LMS (signing keys, access tokens and grade posting), the connector's only outbound traffic is downloading public data: the configured operators' feeds and client manifests, the signed release manifests of the books placed in courses, and the steward's registry. In phase 2 it also sends blinded tokens, which carry no student or course data, to the operator's seat-purchase endpoint; it never contacts a publisher. Universities can enforce this with egress rules and confirm it in network logs.
 - **Reproducible builds.** Releases are open source with published hashes, so a deployment can be matched to the reviewed source.
 - **Client pinning.** The connector can pin a hash of the course-mode client release. It refuses to redirect students to a client version that does not match the published reproducible build. It fetches the client release manifest again at least every 15 minutes, and at once when its cached copy disagrees with the pin.
 - **Data minimization.** It requests no LTI scopes beyond launch, Deep Linking and grade services. It does not request roster access (NRPS) or personal fields it does not need.
@@ -637,12 +659,12 @@ Adding an operator means adding a profile. No connector code changes.
 **Connector conformance profile.** Every connector, however it is hosted, must meet this profile to be certified. Universities then approve a conformance claim rather than a specific product.
 
 - **Test vectors.** Passes the specification's test vectors for code generation, key derivation, code words, feed decryption and signature verification.
-- **Limited outbound traffic.** Apart from the university's own LMS, outbound traffic is limited to operators' results feeds and client release manifests, and to the steward's registry. Telemetry and error reports contain no codes, lookup IDs, keys or results.
+- **Limited outbound traffic.** Apart from the university's own LMS, outbound traffic is limited to operators' results feeds, client release manifests and book release manifests, in phase 2 their seat-purchase endpoints, and the steward's registry. Telemetry and error reports contain no codes, lookup IDs, keys or results.
 - **No identity to operators or vendors.** Launch, identity and course data never go to any operator or vendor. The redirect carries the code only in the URL fragment, with `Referrer-Policy: no-referrer`.
 - **Minimal LTI scopes.** Requests only launch, Deep Linking and Assignment and Grade Services. Requests no roster access (NRPS) and no optional personal claims.
 - **Analytics exclusion.** Codes, lookup IDs, derived keys and item-level results stay out of analytics, data warehouses, export products and AI training. Only final scores written to the gradebook join the LMS's normal data.
 - **Records handling.** The code-to-student mapping is stored as an education record, with access logging and deletion on the university's retention schedule. The connector offers retention settings for decrypted results, codes retired by rotation (with their results) and its audit log; the university chooses the values, and nothing is deleted unless it sets them.
-- **Required behaviors.** Enforces client hash pinning, code rotation, copy-forward with fresh codes, and support for inspection and amendment requests.
+- **Required behaviors.** Enforces client hash pinning, code rotation, copy-forward with fresh codes, in phase 2 the enrollment license check, and support for inspection and amendment requests.
 - **Operator neutrality.** Supports operator profiles for any certified operator, and never hard-codes or prefers a particular operator.
 - **Evidence.** A self-hosted deployment shows a reproducible build matching a certified release. A bundled or hosted connector passes an annual independent audit against this profile.
 
@@ -683,7 +705,8 @@ No other PAC data goes in custom parameters, and never a code, lookup ID or oper
 ### Phase 2 token service
 
 - Generate, blind, submit and unblind seat tokens; store unblinded tokens until distributed.
-- Present unused tokens for refund at term end.
+- Present unused seat tokens for refund at term end.
+- Generate, blind, submit, unblind and verify enrollment licenses, and record which enrollment each is assigned to. The standalone token service does the same, so universities without the connector also refuse unlicensed enrollments.
 
 ### Student rights and policy
 
@@ -793,10 +816,26 @@ Publishers deliver content to operators only as signed release bundles, which op
 - Publishers do not accept, store or look up course codes, seat tokens, lookup IDs or code words anywhere on their sites.
 - Publishers do not offer "take the quiz" buttons, embedded assessments or course features inside their own readers.
 - No shared cookies, analytics, tag managers, CDN logging pipelines or ad pixels between publishers and operators.
-- Publishers receive no per-profile, per-code or per-redemption data from operators; royalty reports are aggregate.
+- Publishers receive no per-profile, per-code or per-redemption data from operators; royalty reports are aggregate. A publisher may count new profiles in an operator's public feed only as Paying content publishers allows, and may sign blinded enrollment licenses, which it cannot link to a university, code or student.
 - Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session.
 - Links from a publisher's site to an operator (e.g. "Using this book in a course?") use `rel="noreferrer"` and carry no account data.
 - Reading on the publisher's own site stays possible without an account. Its reader analytics stay coarse and short-lived, with no institutional affiliation collected.
+
+### Paying content publishers
+
+How much a publisher charges is between it and the operator. This section covers how a publisher can check the count without learning who is enrolled.
+
+- **Phase 1: reports, feed count and audit.** The operator reports aggregate counts. The publisher compares them with the number of `profile` records in the operator's public feed, and an independent auditor checks them against the operator's sales records.
+- **Phase 2: enrollment licenses.** The publisher signs, and charges for, one license per enrollment (Enrollment licenses). The number signed is the bill. The feed count and audit continue as a backstop.
+
+**Feed count.**
+
+- Each day's new `profile` records are counted from the signed snapshot, by their `date`, so later deletion or expiry does not lower the count.
+- Whoever counts keeps only the daily totals and the signed snapshot index. Lookup IDs are not stored, compared across days or matched with anything else. This is the only use a publisher makes of an operator's feed.
+- The count is a signal, not a bill. It can run high because of replaced codes, test profiles, self-generated codes and courses that use none of the publisher's books.
+- Leaving profiles out is hard to hide: a university cannot retrieve results for a profile missing from its feed. To catch an operator that shows different feeds to different parties, the auditor compares the snapshot hashes and prefix responses that sample universities received with those the publisher counted.
+
+**Audit.** The auditor works under confidentiality, sees institution-level sales records but no codes or lookup IDs, and tells the publisher only the total enrollments, the total owed and any shortfall, never which universities bought seats.
 
 ### Rejected alternatives
 
@@ -880,6 +919,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Who maintains the connector long term (the steward, a foundation, or a university consortium), and how are security fixes delivered to university-run deployments?
 - Will LMS providers bundle a conforming connector, given that PAC routes assessments to outside vendors that may compete with their own marketplaces? Which provider should be approached first?
 - Do "PAC" and "PacPort" clear trademark review, and which domain should the specification live at?
+- Enrollment licenses: how should unassigned licenses be treated when a publisher replaces its license key, and how large must a batch be to hide which university bought it?
 - Should the certification mark carry the PAC name instead of the Availabooks name?
 - Who runs registry mirrors at launch, before a second operator exists?
 - Settled December 29, 2026: vendors may record audio for their own items, and clients play it as they play narration; no client reads items aloud with the browser's speech engine (Item API).
