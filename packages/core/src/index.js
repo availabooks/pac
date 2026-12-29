@@ -10,6 +10,7 @@ export {
 export { newSigningKey, publicKeyFor, keyId, signCanonical, verifyCanonical, signBytes, verifyBytes } from './signing.js';
 export { codeWords, isBlocked, parseWordList, parseBlocklist, phrase } from './codewords.js';
 export { verifyBundleManifest, checkManifest, checkFileHash } from './bundle.js';
+export { checkEmbeds, encodeEmbeds, decodeEmbeds, pointEnd } from './embeds.js';
 export { signAuthorization, verifyAuthorization, decodeAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS } from './authorization.js';
 export {
   keyConfig, encodeKeys, parseKeys, encapsulateRequest, decapsulateRequest, encapsulateResponse, decapsulateResponse,

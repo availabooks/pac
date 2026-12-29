@@ -5,7 +5,7 @@
  * the registry's operator entry wins for everything it lists, so an operator cannot point a connector
  * somewhere its certification does not cover. No connector code knows any particular operator.
  */
-import { sha256, toHex } from '@pacport/core';
+import { sha256, toHex, verifyBundleManifest } from '@pacport/core';
 import { hostOf } from './egress.js';
 
 export function createOperators({ db, egress, configured, registry = null, now = () => new Date() }) {
@@ -78,6 +78,21 @@ export function createOperators({ db, egress, configured, registry = null, now =
         await setClient.run(hash, now().toISOString(), id);
       }
       return { ok: !pinned || pinned === hash, sha256: hash, pinned };
+    },
+    /**
+     * The publisher whose registered key signed an edition of a book, or null. From the signed manifest, not the
+     * operator's catalog, which could name anyone.
+     */
+    async signerOf(id, book, edition) {
+      if (!registry) return null;
+      const reg = await registry.load(), date = now().toISOString().slice(0, 10);
+      const base = `${(await api.entry(id)).feed_endpoint.replace(/\/$/, '')}/books/${book}/${edition}`;
+      const get = async (file) => { const r = await egress(`${base}/${file}`); if (!r.ok) throw new Error('manifest_unavailable'); return new Uint8Array(await r.arrayBuffer()); };
+      const [bytes, sigBytes] = await Promise.all([get('manifest.json'), get('manifest.sig')]);
+      const sig = JSON.parse(new TextDecoder().decode(sigBytes));
+      const m = await verifyBundleManifest(bytes, sig, reg.publisherKeys(date));
+      const signer = reg.entry(sig.key_id)?.publisher_id;
+      return m.book_id === book && m.edition === edition && m.publisher_id === signer ? signer : null;
     },
     async catalog(id) {
       const e = await api.entry(id);

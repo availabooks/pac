@@ -37,6 +37,16 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .reader-tools select { font: inherit; padding: .3rem .5rem; border: 1px solid #6f7f84; border-radius: var(--radius); background: #fff; color: var(--fg); }
 .chapter-box { height: 70vh; overflow: hidden; border: 1px solid #d5dde0; border-radius: var(--radius); background: #fff; }
 .chapter-frame { display: block; width: calc(100% / var(--text-scale, 1)); height: calc(100% / var(--text-scale, 1)); border: 0; transform: scale(var(--text-scale, 1)); transform-origin: 0 0; }
+/* A chapter with assessments between its parts scrolls as one. */
+.chapter-box.joined { overflow-y: auto; }
+.joined .part { height: calc(var(--height, 20rem) * var(--text-scale, 1)); overflow: hidden; }
+.joined .chapter-frame { height: var(--height, 20rem); }
+.embed { margin: 1rem; padding: 1rem; border: 2px solid var(--brand); border-radius: var(--radius); background: var(--bg); }
+.embed h2 { margin: 0 0 .3rem; font-size: 1.15rem; }
+.embed .approved { color: #1d6a34; font-weight: 600; }
+.embed .actions { margin: .6rem 0 0; }
+.embed .vendor-frame { height: 24rem; }
+.embed p { margin: .3rem 0; }
 .crumbs { margin-bottom: .8rem; }
 .danger button { border-color: #a33; color: #a33; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

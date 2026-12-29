@@ -19,6 +19,14 @@ export const api = {
   registryFile: (path) => call(`/registry/log/${path}`).then((b) => new Uint8Array(b)),
   deleteProfile: (lookupId, signature) => call(`/profiles/${lookupId}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ signature }) }),
   bookFile: (book, edition, path) => call(`/books/${book}/${edition}/${path}`).then((b) => new Uint8Array(b)),
+  /** A file from a publisher's content host: its hash and nothing else (spec: Content hosts). Never retried elsewhere. */
+  async contentFile(origin, sha256) {
+    try {
+      const r = await fetch(`${origin}/files/${sha256}`, { referrerPolicy: 'no-referrer', credentials: 'omit', cache: 'no-store', redirect: 'error' });
+      if (!r.ok) throw new Error(`http_${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    } catch { throw new Error('book_unreachable'); }
+  },
   /** The whole 3-hex-character bucket, so the operator cannot tell which profile in it is asking. */
   async prefix(prefix) {
     const lines = [];

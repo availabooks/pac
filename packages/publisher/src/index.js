@@ -97,6 +97,13 @@ export async function verify(bundleDir, publisherKeys) {
   return manifest;
 }
 
+/** A content host's files, from bundle directories: for createContentHost() in content-host.js. */
+export function bundleFiles(dirs) {
+  const at = new Map();
+  for (const dir of dirs) for (const f of JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).files) at.set(f.sha256, { file: join(dir, 'files', f.sha256), type: f.media_type });
+  return async (sha256) => { const f = at.get(sha256); return f ? { body: readFileSync(f.file), type: f.type } : null; };
+}
+
 /** Chapters added, changed or removed between two editions (what the connector's edition prompt shows). */
 export function diff(oldManifest, newManifest) {
   const hashOf = (m, path) => m.files.find((f) => f.path === path)?.sha256;

@@ -2,11 +2,11 @@
  * The connector as one fetch-style handler. Platform adapters (Node container now, Workers later)
  * supply the database, egress, secrets and a scheduler.
  */
-import { codeWords, formatCode, phrase, randomBytes, toB64u } from '@pacport/core';
+import { canonicalJson, checkEmbeds, codeWords, encodeEmbeds, formatCode, phrase, randomBytes, toB64u } from '@pacport/core';
 import { createCodes } from './codes.js';
 import { createEgress, hostOf } from './egress.js';
 import { createFeed } from './feed.js';
-import { createGrades } from './grades.js';
+import { createGrades, embedsOf } from './grades.js';
 import { createLti, isStaff, SCOPES } from './lti.js';
 import { createOperators } from './operators.js';
 import { createRegistry, registryHost } from './registry.js';
@@ -50,8 +50,9 @@ export async function createConnector(o) {
   const registry = createRegistry({ db, egress, config: config.registry });
   const operators = createOperators({ db, egress, configured: config.operators, registry });
   const feed = createFeed({ db, egress, codes, operators, registry, audit, today, rerun: o.rerun });
-  const grades = createGrades({ db, lti, platforms: config.platforms, audit });
   const operatorFor = () => config.default_operator ?? config.operators[0].id;
+  const assessmentTitle = async (vendor, id) => (await operators.catalog(operatorFor()).catch(() => null))?.assessments?.find((a) => a.vendor_id === vendor && a.assessment_id === id)?.title;
+  const grades = createGrades({ db, lti, platforms: config.platforms, audit, assessmentTitle });
 
   async function syncAll(actor = 'system') {
     const out = {};
@@ -106,11 +107,23 @@ export async function createConnector(o) {
     const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
     if (kind === 'reading' && !/^[a-z0-9-]+$/.test(c.pac_book ?? '')) return null;
     if (kind === 'assessment' && !(ID.test(c.pac_vendor ?? '') && ID.test(c.pac_assessment ?? ''))) return null;
-    await db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    // Assessments inside the chapter. A list that isn't well formed is left out, so the reading itself still opens.
+    let embeds = null;
+    if (kind === 'reading' && c.pac_embeds) {
+      try {
+        if (!c.pac_chapter) throw new Error('no chapter');
+        const list = checkEmbeds(JSON.parse(c.pac_embeds), { grades: true });
+        embeds = list.length ? canonicalJson(list) : null;
+      } catch { await audit('system', 'invalid_embeds', { platform: l.platform.id, context: l.contextId, resource_link: l.resourceLink.id }); }
+    }
+    // Kept from the first launch on, like the edition: the instructor may change both here later.
+    await db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created, embeds)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(platform_id, resource_link_id) DO UPDATE SET context_id = excluded.context_id, title = excluded.title`)
       .run(l.platform.id, l.deploymentId, l.contextId, l.resourceLink.id, l.resourceLink.title ?? null, kind, c.pac_book ?? null, c.pac_edition ?? null,
-        c.pac_chapter ? Number(c.pac_chapter) : null, c.pac_vendor ?? null, c.pac_assessment ?? null, today());
+        c.pac_chapter ? Number(c.pac_chapter) : null, c.pac_vendor ?? null, c.pac_assessment ?? null, today(), embeds);
+    if (l.ags?.lineitems && l.ags.scope?.includes(SCOPES.lineitem) && l.ags.scope.includes(SCOPES.score))
+      await db.prepare('UPDATE placements SET lineitems_url = ? WHERE platform_id = ? AND resource_link_id = ?').run(l.ags.lineitems, l.platform.id, l.resourceLink.id);
     const p = await db.prepare('SELECT * FROM placements WHERE platform_id = ? AND resource_link_id = ?').get(l.platform.id, l.resourceLink.id);
     if (l.ags?.lineitem && l.ags.scope?.includes(SCOPES.score))
       await db.prepare(`INSERT INTO line_items (placement_id, lineitem_url, score_maximum) VALUES (?, ?, 100)
@@ -150,11 +163,15 @@ export async function createConnector(o) {
     const frag = new URLSearchParams({ c: formatCode(code), e: p.edition ?? '' });
     if (p.chapter) frag.set('ch', String(p.chapter));
     if (s.s) frag.set('s', s.s);
+    if (p.chapter && p.embeds) frag.set('q', encodeEmbeds(embedsOf(p)));
     return interstitial({ words: phrase(cw.words), origin, path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
   }
 
   // ---- edition check: on first use of a reading placement in a course (for example after a course
   // copy), offer the newest edition of the book if the placement pins an older one.
+  /** A list of places in a chapter. @param {string} name @param {string} label @param {{ id: string, label: string }[]} points @param {string} [none] a first choice that places nothing */
+  const placeSelect = (name, label, points, none) => `<select name="${esc(name)}" aria-label="${esc(label)}">${none ? `<option value="">${esc(none)}</option>` : ''}<option value="end">At the end of the chapter</option>
+${points.map((q) => `<option value="${esc(q.id)}">After ${esc(q.label)}</option>`).join('')}</select>`;
   const newerEdition = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
   async function editionCheck(l, p, sid) {
     if (p.kind !== 'reading' || p.edition_checked) return null;
@@ -168,12 +185,22 @@ export async function createConnector(o) {
       return null;
     }
     const has = (x) => x.chapter == null || newest.chapters.some((c) => c.chapter === x.chapter);
+    // Assessments inside a chapter whose place the new edition doesn't have: the instructor may choose another.
+    const lost = pending.filter(has).flatMap((x) => {
+      const points = newest.chapters.find((c) => c.chapter === x.chapter)?.points ?? [];
+      const old = editions.find((b) => b.edition === x.edition)?.chapters.find((c) => c.chapter === x.chapter)?.points ?? [];
+      return embedsOf(x).filter((e) => e.at !== 'end' && !points.some((q) => q.id === e.at)).map((e) => ({ x, e, points, was: old.find((q) => q.id === e.at)?.label ?? e.at }));
+    });
+    const moves = lost.length ? `<h2>Assessments to move</h2>
+<p>Edition ${esc(newest.edition)} doesn’t have these places. Choose a new one, or leave the assessment at the end of its chapter.</p>
+<table><tr><th>Assessment</th><th>Was after</th><th>Put it</th></tr>
+${lost.map(({ x, e, points, was }) => `<tr><td>${esc(e.assessment)} <span class="muted">(${esc(e.vendor)}, chapter ${esc(x.chapter)})</span></td><td>${esc(was)}</td><td>${placeSelect(`at:${x.id}:${e.vendor}/${e.assessment}`, `New place for ${e.assessment}`, points)}</td></tr>`).join('')}</table>` : '';
     return page('Choose an edition', `<h1>A newer edition is available</h1>
 <p>${esc(newest.title ?? p.book)} edition ${esc(newest.edition)} is available. These readings in this course use an older edition:</p>
 <table><tr><th>Reading</th><th>Now</th><th>If you move</th></tr>
 ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter ${esc(x.chapter)}` : ''}</td><td>${esc(x.edition)}</td><td>${has(x) ? esc(newest.edition) : `stays on ${esc(x.edition)} (no chapter ${esc(x.chapter)} in the new edition)`}</td></tr>`).join('')}</table>
 <form method="post" action="/staff/edition"><input type="hidden" name="session" value="${sid}"><input type="hidden" name="book" value="${esc(p.book)}"><input type="hidden" name="edition" value="${esc(newest.edition)}">
-<button class="primary" name="choice" value="move">Move to edition ${esc(newest.edition)}</button> <button name="choice" value="keep">Keep the current edition</button></form>
+${moves}<button class="primary" name="choice" value="move">Move to edition ${esc(newest.edition)}</button> <button name="choice" value="keep">Keep the current edition</button></form>
 <p class="muted">Students' codes and earlier results are not affected. You are asked once per course.</p>`);
   }
 
@@ -181,6 +208,7 @@ ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter 
     const sid = await newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
     const prompt = await editionCheck(l, p, sid);
     if (prompt) return prompt;
+    await grades.ensureColumns(p);
     const enrolled = (await db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId)).n;
     const all = (await db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId))
       .map((r) => JSON.parse(r.payload));
@@ -206,12 +234,17 @@ ${sync}
     const completed = rows.filter((r) => r.type === 'chapter_complete').length;
     const checks = rows.filter((r) => r.type === 'check_result');
     const avg = checks.length ? Math.round((checks.reduce((s, c) => s + c.score / c.max_score, 0) / checks.length) * 100) : null;
+    const inside = embedsOf(p).map((e) => {
+      const rs = all.filter((x) => x.type === 'assessment_result' && x.vendor_id === e.vendor && x.assessment_id === e.assessment && x.max_score > 0);
+      const mean = rs.length ? Math.round((rs.reduce((s, c) => s + c.score / c.max_score, 0) / rs.length) * 100) : null;
+      return `<tr><th>${esc(e.assessment)} <span class="muted">(${esc(e.vendor)}, in the chapter)</span></th><td>${rs.length} result${rs.length === 1 ? '' : 's'}${mean != null ? ` (average ${mean}%)` : ''}; ${e.grade === 'own' ? 'has its own column' : 'counts toward this reading'}</td></tr>`;
+    }).join('');
     return page('PAC placement', `<h1>${esc(p.title ?? 'PAC reading')}</h1>
 <p>${esc(p.book)} edition ${esc(p.edition)}${p.chapter ? `, chapter ${esc(p.chapter)}` : ' (whole book)'}.</p>
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Chapter completions received</th><td>${completed}</td></tr>
 <tr><th>Comprehension checks received</th><td>${checks.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
-${rerunRow(checks)}<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
+${inside}${rerunRow(checks)}<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
 <p class="muted">Results arrive from the operator's encrypted feed${config.university_scorer ? ', and from the university\'s own scorer' : ''}. Students see the same reading in course mode; this page shows only totals.</p>`);
   }
@@ -236,18 +269,70 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
     return page('Add a PAC reading', `<h1>Add a reading or assessment</h1>
 <form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${id}">${opts}${assessments}
 <label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check; for assessments, the vendor's score. Students may retake as often as they like, and the best score counts.</label>
-<p><button class="primary">Add to course</button></p></form>
+<p><button class="primary">Add to course</button>${(cat.assessments ?? []).length && cat.books.length ? ' <button name="next" value="embeds">Put assessments inside a chapter…</button>' : ''}</p></form>
+<p class="muted">To put assessments inside a chapter, choose that one chapter first.</p>
 <p class="muted">A placement names only the book, edition and chapter, or the vendor and assessment. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
   }
+
+  /**
+   * The offered assessments whose current scoring package the book's publisher has approved for this edition, with the
+   * publisher's name (spec: Assessment approvals). From the registry only; without one, none.
+   * @returns {Promise<Map<any, string>>}
+   */
+  async function approvals(b, assessments) {
+    const found = new Map();
+    try {
+      const reg = await registry?.load(), date = today();
+      if (!reg?.entries.some((e) => e.type === 'assessment_approval' && e.book_id === b.book_id)) return found;
+      const publisherId = await operators.signerOf(operatorFor(), b.book_id, b.edition);
+      for (const a of publisherId ? assessments : []) {
+        const pkg = reg.packagesFor(a.vendor_id, a.assessment_id, date)[0]?.package;
+        if (reg.approvalFor({ publisherId, book: b.book_id, edition: b.edition, vendorId: a.vendor_id, assessmentId: a.assessment_id, pkg }, date)) found.set(a, reg.publisher(publisherId, date).name);
+      }
+    } catch (e) { console.error('approvals unreadable:', e.code ?? e.message); }
+    return found;
+  }
+
+  /** The second screen: vendors' assessments at places inside the chosen chapter. */
+  async function embedPicker(cat, dl, item, graded) {
+    const { ch, b } = chapterItem(cat, item);
+    const approved = await approvals(b, cat.assessments);
+    // The vendor's own name: the catalog may give the name of the scorer that runs its package.
+    const reg = await registry?.load().catch(() => null);
+    const from = (a) => reg?.vendorKeys(a.vendor_id, today())[0]?.name ?? a.vendor_name ?? a.vendor_id;
+    const offered = [...cat.assessments].sort((x, y) => Number(approved.has(y)) - Number(approved.has(x)));
+    return page('Assessments in this chapter', `<h1>Assessments in ${esc(ch.title)}</h1>
+<p>Students meet each assessment while they read, at the place you choose. ${esc(b.title)} itself doesn’t change.</p>
+<form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${esc(dl)}"><input type="hidden" name="item" value="${esc(item)}"><input type="hidden" name="embeds" value="1">${graded ? '<input type="hidden" name="graded" value="1">' : ''}
+<table><tr><th>Assessment</th><th>Place</th><th>Grade</th></tr>
+${offered.map((a) => { const key = `${a.vendor_id}/${a.assessment_id}`; return `<tr><td>${esc(a.title)} <span class="muted">(${esc(from(a))})</span>${approved.has(a) ? `<br><strong class="ok">✓ Approved by the author and ${esc(approved.get(a))}</strong>` : ''}</td><td>${placeSelect(`at:${key}`, `Place for ${a.title}`, ch.points ?? [], 'Don’t include')}</td>
+<td><select name="${esc(`grade:${key}`)}" aria-label="${esc(`Grade for ${a.title}`)}"><option value="reading">Counts toward the reading</option><option value="own">Has its own column</option></select></td></tr>`; }).join('')}</table>
+<p class="muted">When an assessment counts toward the reading, the reading’s grade is the average of its own score (the comprehension check, or completion) and each such assessment’s best score.</p>
+<p><button class="primary">Add to course</button></p></form>`);
+  }
+  const chapterItem = (cat, item) => {
+    const [book, edition, chapter] = item.split('|');
+    const b = cat.books.find((x) => x.book_id === book && x.edition === edition);
+    return { b, ch: chapter ? b?.chapters.find((c) => String(c.chapter) === chapter) : null };
+  };
 
   async function deepLinkSubmit(req) {
     const f = new URLSearchParams(await req.text());
     const s = await db.prepare('SELECT * FROM deep_link_sessions WHERE id = ?').get(f.get('dl') ?? '');
     if (!s || Date.now() - s.created > SESSION_TTL) return errorPage('This page has expired. Please start again from your course.', 401);
-    await db.prepare('DELETE FROM deep_link_sessions WHERE id = ?').run(s.id);
     const platform = config.platforms.find((p) => p.id === s.platform_id);
     const cat = await operators.catalog(operatorFor());
     const graded = f.get('graded') === '1' && s.accept_line_item;
+    if (f.get('next') === 'embeds') {
+      const [item, ...more] = f.getAll('item');
+      if (more.length || !item || !chapterItem(cat, item).ch) return errorPage('To put assessments inside a chapter, choose one chapter and nothing else. Go back and try again.', 400);
+      return embedPicker(cat, s.id, item, graded);
+    }
+    await db.prepare('DELETE FROM deep_link_sessions WHERE id = ?').run(s.id);
+    const embeds = f.get('embeds') !== '1' ? [] : checkEmbeds((cat.assessments ?? []).flatMap((a) => {
+      const key = `${a.vendor_id}/${a.assessment_id}`, at = f.get(`at:${key}`);
+      return at ? [{ vendor: a.vendor_id, assessment: a.assessment_id, at, grade: f.get(`grade:${key}`) }] : [];
+    }), { grades: true });
     const items = f.getAll('item').map((v) => {
       if (v.startsWith('assessment|')) {
         const [, vendor, assessment] = v.split('|');
@@ -258,12 +343,11 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
           ...(graded ? { lineItem: { scoreMaximum: 100, label: a.title, resourceId: `${vendor}/${assessment}`, tag: 'pac' } } : {}),
         };
       }
-      const [book, edition, chapter] = v.split('|');
-      const b = cat.books.find((x) => x.book_id === book && x.edition === edition);
+      const [book, edition] = v.split('|');
+      const { b, ch } = chapterItem(cat, v);
       if (!b) return null;
-      const ch = chapter ? b.chapters.find((c) => String(c.chapter) === chapter) : null;
       const title = ch ? `${b.title}: ${ch.title}` : b.title;
-      const custom = { pac_kind: 'reading', pac_book: book, pac_edition: edition, ...(ch ? { pac_chapter: String(ch.chapter) } : {}) };
+      const custom = { pac_kind: 'reading', pac_book: book, pac_edition: edition, ...(ch ? { pac_chapter: String(ch.chapter) } : {}), ...(ch && embeds.length ? { pac_embeds: canonicalJson(embeds) } : {}) };
       return {
         type: 'ltiResourceLink', title, url: `${publicUrl}/lti/launch`, custom,
         ...(graded && ch ? { lineItem: { scoreMaximum: 100, label: title, resourceId: `${book}/${edition}/${ch.chapter}`, tag: 'pac' } } : {}),
@@ -383,7 +467,12 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           let moved = 0;
           for (const x of rows) {
             if (target && (x.chapter == null || target.chapters.some((c) => c.chapter === x.chapter))) {
-              await db.prepare('UPDATE placements SET edition = ? WHERE id = ?').run(target.edition, x.id);
+              const points = target.chapters.find((c) => c.chapter === x.chapter)?.points ?? [];
+              const embeds = embedsOf(x).map((e) => {
+                const at = f[`at:${x.id}:${e.vendor}/${e.assessment}`];
+                return at === 'end' || points.some((q) => q.id === at) ? { ...e, at } : e;
+              });
+              await db.prepare('UPDATE placements SET edition = ?, embeds = ? WHERE id = ?').run(target.edition, embeds.length ? canonicalJson(embeds) : null, x.id);
               moved++;
             }
           }

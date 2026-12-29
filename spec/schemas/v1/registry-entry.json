@@ -33,6 +33,7 @@
             "publisher_key",
             "scorer",
             "scoring_package",
+            "assessment_approval",
             "revocation"
           ]
         },
@@ -94,10 +95,15 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
         },
+        "content_origin": {
+          "type": "string",
+          "pattern": "^https://[a-z0-9.-]+(:[0-9]+)?$",
+          "description": "publisher_key: the origin of the publisher's content host"
+        },
         "revoked_key_id": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "A key ID, or the package ID of a scoring_package entry"
+          "pattern": "^([0-9a-f]{64}|assessment_approval:[a-z0-9:._-]+)$",
+          "description": "A key ID, the package ID of a scoring_package entry, or the id of an assessment_approval entry"
         },
         "revoked_from": {
           "type": "string",
@@ -128,6 +134,24 @@
         "package": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "book_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "editions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "approved_by": {
+          "const": [
+            "author",
+            "publisher"
+          ]
         },
         "scorers": {
           "type": "array",
@@ -223,6 +247,26 @@
               "package",
               "scorers",
               "services"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "assessment_approval"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "publisher_id",
+              "book_id",
+              "editions",
+              "vendor_id",
+              "assessment_id",
+              "package",
+              "approved_by"
             ]
           }
         },

@@ -53,6 +53,15 @@ CREATE TABLE IF NOT EXISTS deep_link_sessions (
   return_url TEXT NOT NULL, data TEXT, accept_line_item INTEGER NOT NULL, created INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS scorer_results ( signature TEXT PRIMARY KEY, received TEXT NOT NULL );
+-- Assessments inside a chapter that have their own gradebook column.
+CREATE TABLE IF NOT EXISTS embed_line_items (
+  placement_id INTEGER NOT NULL, vendor TEXT NOT NULL, assessment TEXT NOT NULL, lineitem_url TEXT NOT NULL,
+  PRIMARY KEY (placement_id, vendor, assessment)
+);
+CREATE TABLE IF NOT EXISTS embed_grade_posts (
+  placement_id INTEGER NOT NULL, vendor TEXT NOT NULL, assessment TEXT NOT NULL, subject TEXT NOT NULL, score REAL NOT NULL, posted TEXT NOT NULL,
+  PRIMARY KEY (placement_id, vendor, assessment, subject)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, platform_id TEXT, context_id TEXT, subject TEXT, created INTEGER NOT NULL
 );
@@ -65,4 +74,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 export const MIGRATIONS = [
   { id: '2026-12-22-placement-edition-checked', sql: 'ALTER TABLE placements ADD COLUMN edition_checked INTEGER NOT NULL DEFAULT 0' },
   { id: '2026-12-22-registry-checkpoint', sql: 'ALTER TABLE registry_cache ADD COLUMN checkpoint TEXT' },
+  // pac_embeds as JSON, and the LMS's line item collection, where columns for them are made.
+  { id: '2026-12-29-placement-embeds', sql: 'ALTER TABLE placements ADD COLUMN embeds TEXT' },
+  { id: '2026-12-29-placement-lineitems', sql: 'ALTER TABLE placements ADD COLUMN lineitems_url TEXT' },
 ];

@@ -286,8 +286,6 @@ export async function checkClient(operatorBase, o = {}) {
   const csp = parseCsp(page.headers.get('content-security-policy'));
   const hosts = (srcs) => (srcs ?? []).filter((s) => !/^'|^(data|blob):$/.test(s));
   check('client.csp_script', csp['script-src'] && !hosts(csp['script-src']).length && !csp['script-src'].some((s) => /unsafe-(inline|eval)/.test(s)), `script-src: ${(csp['script-src'] ?? ['missing']).join(' ')}`);
-  const connect = hosts(csp['connect-src']).map((s) => s.replace(/\/$/, ''));
-  check('client.csp_connect', csp['connect-src'] && connect.every((s) => s === api), `connect-src allows only the operator API: ${(csp['connect-src'] ?? ['missing']).join(' ')}`);
   check('client.csp_default', csp['default-src']?.length === 1 && ["'none'", "'self'"].includes(csp['default-src'][0]), `default-src: ${(csp['default-src'] ?? ['missing']).join(' ')}`);
   check('client.csp_ancestors', csp['frame-ancestors'] && !csp['frame-ancestors'].includes('*'), `frame-ancestors: ${(csp['frame-ancestors'] ?? ['missing']).join(' ')}`);
   const list = await (await get('/registry/vendors')).json().catch(() => null);
@@ -295,6 +293,14 @@ export async function checkClient(operatorBase, o = {}) {
   if (o.stewardKey && list) reg = await openRegistry(list, o.stewardKey).catch(() => null);
   const today = new Date().toISOString().slice(0, 10);
   const framed = reg ? [...reg.vendors(today), ...reg.scorers(today)] : (list?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'vendor_key' || e.type === 'scorer');
+  // Besides the operator, the client may reach only the registered content hosts of the publishers whose books are offered.
+  const offered = new Set(((await (await get('/catalog.json')).json().catch(() => null))?.books ?? []).map((b) => b.publisher_id));
+  const contentHosts = new Set(reg ? [...offered].map((id) => reg.contentOrigin(id, today)).filter(Boolean)
+    : (list?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'publisher_key' && offered.has(e.publisher_id)).map((e) => e.content_origin).filter(Boolean));
+  const connect = hosts(csp['connect-src']).map((s) => s.replace(/\/$/, ''));
+  check('client.csp_connect', csp['connect-src'] && connect.every((s) => s === api || contentHosts.has(s)),
+    `connect-src allows only the operator API and registered content hosts: ${(csp['connect-src'] ?? ['missing']).join(' ')}`);
+  check('client.csp_content_hosts', [...contentHosts].every((s) => connect.includes(s)), contentHosts.size ? `connect-src lists ${[...contentHosts].join(' ')}` : 'no content hosts');
   const vendorOrigins = new Set(framed.map((e) => new URL(e.origin).origin));
   const frames = hosts(csp['frame-src']).map((s) => new URL(s).origin);
   check('client.csp_frames', frames.every((s) => vendorOrigins.has(s)), frames.length ? `frame-src only registered vendors and scorers: ${frames.join(' ')}` : 'no frames');
@@ -302,6 +308,57 @@ export async function checkClient(operatorBase, o = {}) {
   check('client.nosniff', page.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options: nosniff');
   const external = [...html.matchAll(/(?:src|href)\s*=\s*["']?(https?:)?\/\/([^"'\s>/]+)/gi)].map((m) => m[2]).filter((h) => h !== new URL(origin).host);
   check('client.no_third_party', !external.length, external.length ? `loads from: ${external.join(', ')}` : 'the page loads nothing from other hosts');
+  return results;
+}
+
+/**
+ * Black-box checks of a publisher's content host (spec: Content hosts). That it writes no logs can't be seen from
+ * outside; only its audit shows that.
+ * @param {string} base the content host's origin @param {{ files: { path: string, sha256: string, media_type: string, size?: number }[] }} manifest
+ *   a manifest whose files it serves @param {{ fetch?: typeof fetch, all?: boolean }} [o] all: check every file, not a sample
+ */
+export async function checkContentHost(base, manifest, o = {}) {
+  const { f, results, check } = harness(base, o);
+  const origin = new URL(base).origin;
+  // One file of each type, and the smallest others: a narrated book is hundreds of megabytes.
+  const bySize = [...manifest.files].sort((a, b) => (a.size ?? 0) - (b.size ?? 0));
+  const firsts = bySize.filter((x, i) => bySize.findIndex((y) => y.media_type === x.media_type) === i);
+  const sample = o.all ? manifest.files : [...new Set([...firsts, ...bySize.slice(0, 20)])];
+  const get = (path, init) => f(`${origin}${path}`, { redirect: 'manual', ...init });
+  const wrong = [], types = [], cookies = [], cors = [];
+  for (const file of sample) {
+    const r = await get(`/files/${file.sha256}`);
+    const hash = core.toHex(await core.sha256(new Uint8Array(await r.arrayBuffer())));
+    if (r.status !== 200 || hash !== file.sha256) wrong.push(file.path);
+    if (r.headers.get('content-type')?.split(';')[0] !== file.media_type) types.push(file.path);
+    if (r.headers.has('set-cookie')) cookies.push(file.path);
+    if (r.headers.get('access-control-allow-origin') !== '*') cors.push(file.path);
+  }
+  const say = (bad, good) => (bad.length ? `wrong for: ${bad.slice(0, 5).join(', ')}` : good);
+  check('content.files', sample.length && !wrong.length, say(wrong, `${sample.length} of ${manifest.files.length} files have the hashes the manifest lists`));
+  check('content.types', !types.length, say(types, 'each has its media type'));
+  check('content.no_cookies', !cookies.length, say(cookies, 'no Set-Cookie'));
+  check('content.cors', !cors.length, say(cors, 'Access-Control-Allow-Origin: *'));
+  if (!sample.length) return results;
+
+  // The same answer whoever asks. Headers that change with time or with the server that answered are left out.
+  const path = `/files/${sample[0].sha256}`;
+  const seen = async (headers) => {
+    const r = await get(path, { headers });
+    const kept = ['access-control-allow-origin', 'access-control-allow-credentials', 'cache-control', 'content-type', 'content-security-policy', 'location', 'set-cookie'].map((h) => r.headers.get(h));
+    return JSON.stringify([r.status, kept, core.toHex(await core.sha256(new Uint8Array(await r.arrayBuffer())))]);
+  };
+  const plain = await seen({});
+  const different = [];
+  for (const [name, h] of Object.entries({ Origin: 'https://someone-else.example', Cookie: 'a=b', Referer: 'https://someone-else.example/', 'User-Agent': 'other', Authorization: 'Bearer x' }))
+    if ((await seen({ [name]: h })) !== plain) different.push(name);
+  check('content.same_answer', !different.length, different.length ? `differs with: ${different.join(', ')}` : 'same answer whatever the Origin, cookie, referrer, browser or credentials');
+
+  const answered = [];
+  for (const p of ['/', '/index.html', '/manifest.json', '/files', '/files/', `/files/${'0'.repeat(64)}`, `${path}?a=b`, `${path}/x`, '/robots.txt', '/operator.json'])
+    if ((await get(p)).status < 400) answered.push(p);
+  for (const method of ['POST', 'PUT', 'DELETE']) if ((await get(path, { method })).status < 400) answered.push(method);
+  check('content.files_only', !answered.length, answered.length ? `also answers: ${answered.join(', ')}` : 'refuses every other path and method');
   return results;
 }
 
