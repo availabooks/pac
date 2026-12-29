@@ -24,6 +24,11 @@ specification governs: where this code and [spec/spec.md](https://github.com/ava
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
 headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/availabooks/pac/tree/main/deploy/canvas-e2e).
 
+**On a branch.** As of December 29, 2026, the code for book files from a publisher's content host, assessments inside a
+chapter and assessment approvals is on the branch `publisher-served-books`, not in `main`. So are the matching change to
+`spec/schemas/v1/registry-entry.json` and a fix to the connector's move between registries. The specification and these
+notes already describe them.
+
 ## Choices written into the specification
 
 These are the places where the draft specification was silent and PacPort had to choose. All of them were written
@@ -134,6 +139,13 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 
 ## Reader choices
 
+- **Book files.** Follows the specification's Content hosts section. The client asks the publisher's `content_origin` for
+  `/files/<sha256>` and never falls back to the operator, which would show the operator what is being read; if the host is
+  down the client says the book can't be reached. When a publisher has more than one valid key entry, the newest decides
+  where its files are. A manifest is refused if a registered key signed it but it names another publisher. Requests are
+  made without the browser's cache, as before, so a shared device keeps no copy of what was read.
+  `@pacport/publisher/content-host` is a small handler that follows the rules, and `pacport-conformance content-host`
+  checks one from outside. Neither can show that nothing is logged in front of it; only the audit can.
 - **Text size.** The specification does not mention one. The client offers 85% to 200% for chapter text, kept on the
   device like the display name (session storage on a shared device) and never sent. It scales the sandboxed frame from
   outside, so the frame keeps its restrictions and needs no script. Chrome, Edge and Firefox hold the reader's place when
@@ -154,6 +166,37 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   depends on the browser's caret browsing; a note on the whole chapter needs no selection. The sandbox change should
   have an outside security review before a certified operator relies on it.
 
+## Assessments inside a chapter
+
+- **Once each.** A chapter may hold an assessment only once, and at most 20 in all: a result does not say where in the
+  chapter it was taken. A list that is not well formed is left out (the connector records it) and the reading still opens.
+- **Kept by the connector.** `pac_embeds` is read at a placement's first launch and kept, like the edition, because the
+  instructor may choose new places at the edition prompt. The client follows the launch: a course already on the device
+  takes the edition and assessments of the link it was opened with.
+- **Points in the catalog.** `chapterPoints` in `@pacport/publisher/points` lists them as a browser would read the page
+  (with parse5). They are the IDs in the signed file, though narration later gives passages IDs of their own.
+- **One scroll.** Without assessments a chapter is still one frame that scrolls. With them, each part's frame is as tall as
+  its text inside a box that scrolls. The parts run no scripts and some browsers send no events from them, so the client
+  measures them four times a second. CSS counters start again in each part.
+- **Notes.** A note's place counts the text of the whole chapter across its parts, so splitting a chapter, or changing
+  where it is split, moves nothing. One highlight can't cross an assessment, because a selection can't.
+- **Columns.** The connector makes an assessment's own column when an instructor opens the reading or at the next sync,
+  after looking for one with the same `resourceId` on the same resource link. It needs the AGS `lineitem` scope and the
+  launch's `lineitems` address. Tested against a mock LMS, not yet a real Canvas.
+- **Real Canvas.** On December 29, 2026, an instructor placed two assessments in a chapter from Canvas, both counting
+  toward the reading. A student took one, and the reading's combined grade reached the gradebook.
+- **Moving to another registry.** The connector refuses a registry list older than the last it accepted, but only when both
+  come from the same steward. A cached log and a list from another steward can't be compared by date.
+- **The vendor's name** comes from the registry, because the catalog may name the scorer that runs the package.
+
+## Assessment approvals
+
+- **When it shows.** The student sees it once the assessment is opened, because it covers the package in the authorization.
+  The connector's picker shows it for the newest registered package, the one operators use.
+- **Whose book.** The client and connector take the publisher from the registered key that signed the book's manifest, not
+  from the operator's catalog. A key built into a client release but not in the registry shows no approvals.
+- **Making one.** `pacport-registry approve`, which refuses without `--author-consents`; `revoke <approval id>` withdraws it.
+
 ## Item API (option C) choices
 
 - **Suite and messages.** Only DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-128-GCM, built from the noble
@@ -166,8 +209,8 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   bigger recording is left out.
 - **No fallback.** If the item API can't be reached, the client says so and does not fall back to the vendor's frame,
   which would show the vendor the student's network address.
-- **Not built yet.** Conformance checks for an item API vendor and for the relay; practice sets and assessments placed
-  inside a chapter, which will reuse the same item drawing.
+- **Not built yet.** Conformance checks for an item API vendor and for the relay; practice sets, which will reuse the same
+  item drawing.
 
 ## Scorers: phase A choices
 
