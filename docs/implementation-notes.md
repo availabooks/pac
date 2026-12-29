@@ -58,9 +58,9 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 10. **Grades for readings.** A graded chapter placement scores the best comprehension-check result as a percentage, or
     100 once the chapter is marked complete if it has no check. Only that score reaches the LMS. Attempts are
     unlimited in v1, and the connector tells instructors that the best score counts.
-11. **Chapter rendering.** Chapter HTML goes into a sandboxed frame (no scripts, no same-origin). Stylesheets are
+11. **Chapter rendering.** Chapter HTML goes into a sandboxed frame (no scripts; same-origin, for highlights). Stylesheets are
     inlined, CSS `url()` references dropped, images replaced by data URLs of hash-checked files. `https` links open in a new tab with no referrer and show
-    their host (the frame allows popups that escape the sandbox, nothing else); other links become plain text.
+    their host (the frame also allows popups that escape the sandbox, nothing else); other links become plain text.
 12. **Checks of the course-mode client.** The connector re-fetches the client release manifest every 15 minutes, and
     at once when a cached hash disagrees with the pin, and refuses to send students to a client that does not match.
 13. **Asking for an authorization.** The client sends `POST /authorizations { lookup_id, vendor_id, assessment_id,
@@ -145,6 +145,14 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   Content Security Policy. The passage being read is marked by moving the frame to `about:srcdoc#<id>`, which the
   frame's `:target` style shows; no script runs in the frame. Not yet checked by the tools: that clips are MP3 or AAC,
   that narrated elements do not contain one another, and, in the conformance suite, the client's `media-src`.
+
+- **Highlights and notes.** Follows the specification's Highlights and notes section. A note keeps the words it marks, their
+  offset in the chapter's text and 32 characters on each side, so it can be found again when a new edition moves them. If
+  the words are gone, the note stays in the list without a place. Notes are in their own IndexedDB database (session
+  storage on a shared device). The client looks at the selection four times a second, because Safari's engine reports no
+  selection events from a frame without scripts. Not built: keeping notes in a student hub. Selecting text by keyboard
+  depends on the browser's caret browsing; a note on the whole chapter needs no selection. The sandbox change should
+  have an outside security review before a certified operator relies on it.
 
 ## Scorers: phase A choices
 

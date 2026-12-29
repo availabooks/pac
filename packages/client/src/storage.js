@@ -67,9 +67,49 @@ export const courses = {
   },
 };
 
+/** Highlights and notes, by chapter. They have their own database, so an older tab left open can't block an upgrade. */
+const NOTES = 'pac-notes';
+async function notesTx(mode, fn) {
+  const db = await new Promise((resolve, reject) => {
+    const r = indexedDB.open(NOTES, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('chapters', { keyPath: ['lookupId', 'book', 'chapter'] });
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const t = db.transaction('chapters', mode);
+      const out = fn(t.objectStore('chapters'));
+      t.oncomplete = () => resolve(out?.result);
+      t.onerror = t.onabort = () => reject(t.error);
+    });
+  } finally { db.close(); }
+}
+const sessionNotes = () => JSON.parse(sessionStorage.getItem('pac.notes') ?? '[]');
+
+export const chapterNotes = {
+  /** Every chapter of a course that has notes: { lookupId, book, chapter, notes }. */
+  async all(lookupId) {
+    const rows = shared() ? sessionNotes() : await notesTx('readonly', (s) => s.getAll());
+    return rows.filter((r) => r.lookupId === lookupId).sort((a, b) => a.chapter - b.chapter);
+  },
+  async get(lookupId, book, chapter) {
+    return (await this.all(lookupId)).find((r) => r.book === book && r.chapter === chapter)?.notes ?? [];
+  },
+  async put(lookupId, book, chapter, notes) {
+    const row = { lookupId, book, chapter, notes };
+    const other = (r) => r.lookupId !== lookupId || r.book !== book || r.chapter !== chapter;
+    if (shared()) return sessionStorage.setItem('pac.notes', JSON.stringify([...sessionNotes().filter(other), ...(notes.length ? [row] : [])]));
+    await notesTx('readwrite', (s) => (notes.length ? s.put(row) : s.delete([lookupId, book, chapter])));
+  },
+  async remove(lookupId) {
+    for (const r of await this.all(lookupId)) await this.put(lookupId, r.book, r.chapter, []);
+  },
+};
+
 /** "Not you? Remove from this device": the name, every code and all cached data. */
 export async function forgetEverything() {
   localStorage.clear();
   sessionStorage.clear();
-  await new Promise((resolve) => { const r = indexedDB.deleteDatabase(DB); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
+  for (const name of [DB, NOTES]) await new Promise((resolve) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
 }
