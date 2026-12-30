@@ -1,9 +1,9 @@
-// Adds the sample vendor's "Pond Life Quiz" to the PAC Readings module through Deep Linking, publishes
+// Adds an assessment (ITEM, default the sample vendor's "Pond Life Quiz") to the PAC Readings module through Deep Linking, publishes
 // it, and opens the instructor view. Run after instructor.mjs (which creates the module).
 import { chromium, login, shot, ADMIN, CANVAS, CONNECTOR, COURSE } from "./common.mjs";
 const browser = await chromium.launch();
 const { page } = await login(browser, ADMIN);
-const ITEM = "Pond Life Quiz";
+const ITEM = process.env.ITEM || "Pond Life Quiz";
 try {
   await page.goto(`${CANVAS}/courses/${COURSE}/modules`);
   await page.waitForLoadState("networkidle");

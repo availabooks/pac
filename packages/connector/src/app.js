@@ -209,7 +209,7 @@ ${moves}<button class="primary" name="choice" value="move">Move to edition ${esc
     const prompt = await editionCheck(l, p, sid);
     if (prompt) return prompt;
     await grades.ensureColumns(p);
-    const enrolled = (await db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId)).n;
+    const enrolled = (await db.prepare('SELECT COUNT(DISTINCT subject) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId)).n;
     const all = (await db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId))
       .map((r) => JSON.parse(r.payload));
     const li = await db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);

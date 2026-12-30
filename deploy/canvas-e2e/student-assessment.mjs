@@ -1,7 +1,7 @@
-// A student takes the sample vendor's quiz: Canvas -> connector interstitial -> course mode -> the items,
+// A student takes an assessment (ITEM, default the sample vendor's quiz): Canvas -> connector interstitial -> course mode -> the items,
 // drawn by the client (option C) or in the vendor's sandboxed frame (option A). Then checks what every request carried.
 import { chromium, login, shot, STUDENT, CANVAS, CONNECTOR, COURSE } from "./common.mjs";
-const ITEM = "Pond Life Quiz";
+const ITEM = process.env.ITEM || "Pond Life Quiz";
 const NAME = "Rosie";
 const browser = await chromium.launch();
 const { ctx, page } = await login(browser, STUDENT);
@@ -41,14 +41,25 @@ try {
     console.log("frame sandbox:", await frameEl.getAttribute("sandbox"), "src:", await frameEl.getAttribute("src"));
     f = client.frameLocator("iframe.vendor-frame");
   }
-  await f.getByLabel(/Near the edges/).check();
-  await f.getByLabel(/Dragonfly nymphs/).check();
-  await f.getByLabel(/Water lilies/).check();
-  await f.getByLabel(/Frogs/).check();
-  if (drawn) {
+  const pond = await f.getByLabel(/Near the edges/).count() > 0;
+  if (drawn && !pond) {
+    // Another vendor's items: answer each question with its first choice and "6" in each text box.
+    const form = client.locator("form.items");
+    console.log("items:", (await form.innerText()).replace(/\s+/g, " ").slice(0, 400));
+    const names = await form.locator("input[type=radio]").evaluateAll((els) => [...new Set(els.map((e) => e.name))]);
+    for (const n of names) await form.locator(`input[type=radio][name="${n}"]`).first().check();
+    for (const box of await form.locator("input[type=checkbox]").all()) { await box.check(); break; }
+    for (const t of await form.getByRole("textbox").all()) await t.fill("6");
+  } else {
+    await f.getByLabel(/Near the edges/).check();
+    await f.getByLabel(/Dragonfly nymphs/).check();
+    await f.getByLabel(/Water lilies/).check();
+    await f.getByLabel(/Frogs/).check();
+  }
+  if (pond && drawn) {
     await f.getByRole("textbox").nth(0).fill("6");
     await f.getByRole("textbox").nth(1).fill("frog");
-  } else {
+  } else if (pond) {
     await f.getByRole("spinbutton").fill("6");
     await f.getByRole("textbox").fill("frog");
   }

@@ -25,7 +25,7 @@ export async function decryptCode(key, enc, lookupId) {
  */
 export function createCodes(db, key, today) {
   const find = db.prepare(`SELECT * FROM enrollments WHERE platform_id = ? AND deployment_id = ? AND context_id = ? AND subject = ?
-    AND retired_on IS NULL`);
+    AND operator_id = ? AND retired_on IS NULL`);
   const insert = db.prepare(`INSERT INTO enrollments (platform_id, deployment_id, context_id, subject, operator_id, code_enc, lookup_id, issued)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const byId = db.prepare('SELECT * FROM enrollments WHERE id = ?');
@@ -38,9 +38,14 @@ export function createCodes(db, key, today) {
   }
 
   return {
-    /** Finds or issues the code for this student in this course. A copied course is a new context, so it gets fresh codes. */
+    /**
+     * Finds or issues the code for this student in this course at this operator. A copied course is a new context, so it
+     * gets fresh codes. So does a move to another operator: the old code's profile is at the old operator, whose feed
+     * the connector no longer reads, and one code at two operators would let them match the student's records.
+     * Grades combine the results of all of a student's codes in the course.
+     */
     async findOrIssue({ platformId, deploymentId, contextId, subject, operatorId }) {
-      const e = await find.get(platformId, deploymentId, contextId, subject);
+      const e = await find.get(platformId, deploymentId, contextId, subject, operatorId);
       if (e) return { enrollment: e, code: await decryptCode(key, e.code_enc, e.lookup_id) };
       return issue(platformId, deploymentId, contextId, subject, operatorId);
     },

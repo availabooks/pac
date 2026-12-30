@@ -182,6 +182,9 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   toward the reading. A student took one, and the reading's combined grade reached the gradebook.
 - **Moving to another registry.** The connector refuses a registry list older than the last it accepted, but only when both
   come from the same steward. A cached log and a list from another steward can't be compared by date.
+- **Moving to another operator.** A student's code belongs to one operator. When the connector's default operator
+  changes, a student who launches gets a new code there, and the old one stays for the results it already has; grades
+  combine both. Before December 29, 2026 the old code was reused, so the new operator's results were never collected.
 - **The vendor's name** comes from the registry, because the catalog may name the scorer that runs the package.
 
 ## Assessment approvals
