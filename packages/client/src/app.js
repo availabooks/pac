@@ -15,7 +15,7 @@ import nouns1 from '../../../spec/wordlists/v1/nouns1.txt';
 import nouns2 from '../../../spec/wordlists/v1/nouns2.txt';
 import blocklist from '../../../spec/wordlists/v1/blocklist.txt';
 import { api } from './api.js';
-import { h, mount } from './dom.js';
+import { h, icon, mount } from './dom.js';
 import { narrationPlayer } from './narration.js';
 import { chapterBox } from './pages.js';
 import { chapterParts, loadManifest, verifiedFile } from './reader.js';
@@ -50,11 +50,34 @@ async function keysFor(course) {
   return keysCache.get(course.lookupId);
 }
 
-function header(course) {
+const go = (label, action, attrs = {}) => h('a', { href: '#', ...attrs, onclick: (e) => { e.preventDefault(); action(); } }, label);
+/** Who runs the course service, wherever the reader carries another name. */
+const operatedBy = () => S.operatedBy && h('p', { class: 'operator' }, S.operatedBy);
+/** The credit and free version from the signed manifest. */
+const attribution = (m) => h('p', { class: 'attribution' }, m.attribution, m.free_url ? [' ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null);
+
+/**
+ * The bar at the top, with the menu behind its button.
+ * @param {any} [course] @param {{ m?: any, chapter?: number, title?: string, tools?: Node }} [o] the book's manifest, the chapter shown and
+ *   controls for the menu
+ */
+function header(course, { m, chapter: n, title, tools } = {}) {
+  const menu = /** @type {HTMLDialogElement} */ (h('dialog', { class: 'menu', 'aria-label': S.menu, onclick: (e) => { if (e.target === menu) menu.close(); } },
+    h('div', { class: 'menu-head' }, h('button', { class: 'round', 'aria-label': S.closeMenu, onclick: () => menu.close() }, icon('close')),
+      m ? go(m.title ?? m.book_id, () => courseView(course), { class: 'book' }) : h('a', { href: '/', class: 'book' }, S.product)),
+    h('div', { class: 'menu-body' },
+      m && h('nav', { 'aria-label': S.chapters }, h('ol', { class: 'contents' }, m.toc.map((c) => h('li', {},
+        go(c.title, () => chapter(course, c.chapter), c.chapter === n ? { 'aria-current': 'page' } : {}),
+        course.completed.includes(c.chapter) && h('span', { class: 'done', role: 'img', 'aria-label': S.done }, ' ✓'))))),
+      tools,
+      h('ul', { class: 'menu-links' }, h('li', {}, h('a', { href: '/' }, S.yourCourses)), h('li', {}, go(S.settings, () => settings(course)))),
+      m && attribution(m), operatedBy())));
   return h('header', { class: 'bar' },
+    h('button', { class: 'round', 'aria-label': S.menu, 'aria-haspopup': 'dialog', onclick: () => menu.showModal() }, icon('menu')),
     h('a', { href: '/', class: 'brand' }, S.product),
-    course && h('span', { class: 'words', title: 'Your code words' }, course.phrase),
-    h('a', { href: '#', onclick: (e) => { e.preventDefault(); settings(course); } }, S.settings));
+    h('span', { class: 'title' }, title ?? ''),
+    course && h('span', { class: 'words', title: S.yourWords }, course.phrase),
+    menu);
 }
 
 function fail(message) {
@@ -107,7 +130,7 @@ async function start() {
 
 const choice = (title, body, buttons) => new Promise((resolve) => {
   mount(header(), h('main', {}, h('h1', {}, title), body && (body instanceof Node ? body : h('p', {}, body)),
-    h('div', { class: 'actions' }, buttons.map(([label, value, cls]) => h('button', { class: cls ?? '', onclick: () => resolve(value) }, label)))));
+    h('div', { class: 'actions' }, buttons.map(([label, value, cls]) => h('button', { class: cls ?? '', onclick: () => resolve(value) }, label))), operatedBy()));
 });
 
 async function askDevice() {
@@ -128,7 +151,7 @@ function askName() {
     mount(header(), h('main', {}, h('h1', {}, S.nameTitle), h('p', {}, S.nameBody),
       h('form', { onsubmit: (e) => { e.preventDefault(); displayName.set(input.value.trim()); resolve(); } },
         h('label', { for: 'name' }, S.nameLabel), input,
-        h('div', { class: 'actions' }, h('button', { class: 'primary', type: 'submit' }, S.save), h('button', { type: 'button', onclick: () => resolve() }, S.skip)))));
+        h('div', { class: 'actions' }, h('button', { class: 'primary', type: 'submit' }, S.save), h('button', { type: 'button', onclick: () => resolve() }, S.skip))), operatedBy()));
   });
 }
 
@@ -139,7 +162,7 @@ async function home() {
     h('h1', {}, S.hello(displayName.get())),
     list.length ? [h('h2', {}, S.yourCourses), h('ul', { class: 'courses' }, list.map((c) =>
       h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(c); } }, c.label || (c.book ? `${c.book} ${c.edition}` : S.course)), ' ', h('span', { class: 'words' }, c.phrase))))]
-      : h('p', {}, S.noCourse)));
+      : h('p', {}, S.noCourse), operatedBy()));
 }
 
 // ---- 4. Course view, with progress rebuilt from this profile's own encrypted records
@@ -230,10 +253,10 @@ async function courseView(course) {
     course = await syncProgress(course);
   } catch (e) { return fail(bookError(e)); }
   const entry = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition);
-  mount(header(course), h('main', {},
+  mount(header(course, { m, title: m.title ?? m.book_id }), h('main', {},
     h('h1', {}, m.title ?? m.book_id),
     h('p', { class: 'muted' }, S.hello(displayName.get())),
-    h('p', { class: 'attribution' }, m.attribution, m.free_url ? [' ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null),
+    attribution(m),
     h('h2', {}, S.chapters),
     h('ol', { class: 'chapters' }, m.toc.map((c) => {
       const checkId = entry?.chapters.find((x) => x.chapter === c.chapter)?.check_id;
@@ -244,7 +267,7 @@ async function courseView(course) {
         score && h('span', { class: 'score' }, ` · ${S.checkScore(score.score, score.max_score)}`));
     })),
     assessmentList(course),
-    await notesSummary(course, m)));
+    await notesSummary(course, m), operatedBy()));
 }
 
 /** Where the notes are kept, and a way to take them along. Nothing here is sent anywhere: the file is made in the browser. */
@@ -263,10 +286,9 @@ async function notesSummary(course, m) {
 
 // ---- 5. Reader
 /**
- * The chapter with its narration player, if it has one, and its text size control. The client scales the frame from outside:
- * at 150% the frame is laid out at two thirds of the width and drawn half again as large, so lines still wrap to fit.
+ * The text size control for the menu. The client scales the frame from outside: at 150% the frame is laid out at two thirds of the width and drawn half again as large, so lines still wrap to fit.
  */
-function sizedBox(box, player) {
+function sizeControl(box) {
   const apply = (percent) => box.style.setProperty('--text-scale', String(percent / 100));
   const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'text-size', autocomplete: 'off', onchange: () => {
     const percent = Number(select.value);
@@ -274,7 +296,7 @@ function sizedBox(box, player) {
     apply(percent);
   } }, TEXT_SIZES.map((p) => h('option', { value: String(p), selected: p === textSize.get() }, `${p}%`))));
   apply(textSize.get());
-  return [h('div', { class: 'reader-tools' }, player, h('div', { class: 'text-size' }, h('label', { for: 'text-size' }, S.textSize), select)), box];
+  return h('div', { class: 'text-size' }, h('label', { for: 'text-size' }, S.textSize), select);
 }
 
 async function chapter(course, n) {
@@ -308,19 +330,18 @@ async function chapter(course, n) {
   } }, S.markDone);
   if (course.completed.includes(n)) { markBtn.disabled = true; status.textContent = S.markedDone; }
   const idx = m.toc.findIndex((c) => c.chapter === n);
-  const { box, reveal } = chapterBox(view.parts, m.toc[idx].title, (at) => panels.get(at));
+  const { box, reveal } = chapterBox(view.parts, (at) => panels.get(at));
   const annotations = annotator(view.parts.map((p) => p.frame), { get: () => chapterNotes.get(course.lookupId, course.book, n), put: (list) => chapterNotes.put(course.lookupId, course.book, n, list) }, reveal);
-  mount(header(course), h('main', { class: 'reader' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, `← ${m.title ?? m.book_id}`),
-      h('span', { class: 'attribution' }, ' · ', m.attribution, m.free_url ? [' · ', h('a', { href: m.free_url, target: '_blank', rel: 'noreferrer noopener' }, S.freeVersion)] : null)),
+  const turn = (to, cls, label, name) => to && h('button', { class: `round turn ${cls}`, 'aria-label': label, title: to.title, onclick: () => chapter(course, to.chapter) }, icon(name));
+  mount(header(course, { m, chapter: n, title: m.toc[idx].title, tools: sizeControl(box) }), h('main', { class: 'reader' },
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
-    annotations.tools,
-    sizedBox(box, view.clips.length > 0 && narrationPlayer(view.clips, (path) => verifiedFile(m, path), panels.size ? reveal : undefined)),
+    h('div', { class: 'reader-tools' }, annotations.tools,
+      view.clips.length > 0 && narrationPlayer(view.clips, (path) => verifiedFile(m, path), reveal)),
+    box,
     h('div', { class: 'actions' }, markBtn,
-      checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
-      idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
-      idx < m.toc.length - 1 && h('button', { onclick: () => chapter(course, m.toc[idx + 1].chapter) }, 'Next →')),
-    status, annotations.list));
+      checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck)),
+    status, annotations.list, attribution(m),
+    h('nav', { 'aria-label': S.chapters }, turn(m.toc[idx - 1], 'previous', S.previousChapter, 'previous'), turn(m.toc[idx + 1], 'next', S.nextChapter, 'next'))));
 }
 
 /** The name of the book's publisher, if the registry shows that it approved this exact package for this edition. */
@@ -536,7 +557,7 @@ async function settings(course) {
         await courses.remove(course.lookupId);
         home();
       } }, S.removeCourse),
-      h('button', { onclick: async () => { await forgetEverything(); location.replace('/'); } }, S.notYou))));
+      h('button', { onclick: async () => { await forgetEverything(); location.replace('/'); } }, S.notYou)), operatedBy()));
 }
 
 // Shared devices: forget after 30 idle minutes.

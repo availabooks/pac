@@ -1,6 +1,9 @@
 /** All user-facing wording. Operators brand the client by editing this file and theme.css only. */
 export const S = {
+  /** The name the reader carries: the operator's, or with permission the publisher's (spec: Publisher's look). */
   product: 'Course mode',
+  /** Names the operator. Required when `product` is not the operator's own name. */
+  operatedBy: '',
   welcomeTitle: 'Welcome to your course',
   welcomeBody: 'You don’t need an account. Your school gave you a private course link; it stays in this browser and is never sent to our servers.',
   deviceQ: 'Is this your own device?',
@@ -22,6 +25,11 @@ export const S = {
   yourCourses: 'Your courses on this device',
   freeVersion: 'Read the free version',
   chapters: 'Chapters',
+  menu: 'Contents and settings',
+  closeMenu: 'Close menu',
+  previousChapter: 'Previous chapter',
+  nextChapter: 'Next chapter',
+  yourWords: 'Your code words',
   textSize: 'Text size',
   notes: 'Highlights and notes',
   highlight: 'Highlight',

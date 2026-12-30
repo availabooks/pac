@@ -1,20 +1,16 @@
 /**
- * The chapter on the page: one frame that scrolls by itself or, with assessments between its parts, a box that scrolls
- * the parts and the assessments together, each part's frame as tall as what it shows.
+ * The chapter on the page. Its parts are frames as tall as what they show, with any assessments between them, so the
+ * page scrolls as one and nothing scrolls inside it.
  */
 import { h } from './dom.js';
 
 /**
  * @param {{ frame: HTMLIFrameElement, points: string[] }[]} parts
- * @param {string} title
  * @param {(point: string) => Node[]} after what follows a part, for each of its points
  * @returns {{ box: HTMLElement, reveal: (frame: HTMLIFrameElement, el: Element | null) => void }}
  */
-export function chapterBox(parts, title, after) {
-  const joined = parts.some((p) => p.points.length);
-  if (!joined) return { box: h('div', { class: 'chapter-box' }, parts[0].frame), reveal: (_, el) => el?.scrollIntoView({ block: 'center' }) };
-  const box = h('div', { class: 'chapter-box joined', role: 'region', 'aria-label': title, tabindex: '0' },
-    parts.map(({ frame, points }) => [h('div', { class: 'part' }, frame), points.flatMap(after)]));
+export function chapterBox(parts, after) {
+  const box = h('div', { class: 'chapter-box' }, parts.map(({ frame, points }) => [h('div', { class: 'part' }, frame), points.flatMap(after)]));
 
   // The parts run no scripts, and their height changes with the width, the text size and anything the reader opens in
   // them, so the client looks a few times a second.
@@ -35,7 +31,7 @@ export function chapterBox(parts, title, after) {
     fit();
     const outer = frame.getBoundingClientRect();
     const y = outer.top + el.getBoundingClientRect().top * (outer.height / frame.offsetHeight);
-    box.scrollTop += y - box.getBoundingClientRect().top - box.clientHeight * 0.2;
+    window.scrollBy(0, y - window.innerHeight * 0.25);
   };
   return { box, reveal };
 }

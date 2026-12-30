@@ -225,6 +225,16 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 5. Ask, optionally, "What should we call you?"
 6. Register the profile if the lookup ID is new (see Profiles and event recording).
 
+### Publisher's look
+
+With the publisher's written permission, a client may carry the publisher's name, logo and look instead of the operator's, so that a book in a course reads like the same book on the publisher's own site.
+
+- **The operator is always named.** The client says in words who runs the course service: on the first screen a new student sees, in the menu and in Settings. The words stay on the screen or one step away, and are not in smaller or fainter type than the text around them.
+- **Only with that publisher's books.** A client that offers books from several publishers shows each publisher's name and logo only with its own books.
+- **A look, not a link.** The client copies the publisher's design. It loads nothing from the publisher's reading site and offers no publisher sign-in. The separation rules (P7, Separation from course activity) are unchanged.
+- **Same terms for all.** A publisher that is also the steward offers its look to every certified operator that licenses its books, on the same terms.
+- **Fonts.** Fonts ship in the client's signed release and load only from the course-mode origin (`font-src 'self' data:`). A client fetches them once for a visit, not once for a chapter, so font requests do not show the operator when chapters are opened.
+
 ### Display name rules
 
 - Stored in local storage (or session storage on shared devices) on the operator's course-mode origin only. Never in a cookie.

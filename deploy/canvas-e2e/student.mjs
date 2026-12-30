@@ -56,7 +56,8 @@ try {
   console.log("check result:", (await client.locator("[role=status]").last().innerText()).replace(/\s+/g, " "));
   await client.getByRole("link", { name: /Back to the chapter/ }).click();
   await client.waitForTimeout(3000);
-  await client.locator("nav.crumbs a").first().click();
+  await client.getByRole("button", { name: "Contents and settings" }).click();
+  await client.locator(".menu .book").click();
   await client.waitForTimeout(4000);
   await shot(client, "client-course");
   console.log("course view:", (await client.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 400));

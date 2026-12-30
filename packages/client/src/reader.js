@@ -5,6 +5,7 @@
  */
 import { checkFileHash, fromUtf8, pointEnd, verifyBundleManifest } from '@pacport/core';
 import { api } from './api.js';
+import { themeFonts } from './fonts.js';
 import { publisherKeys, publisherSource } from './registry.js';
 
 const manifests = new Map();
@@ -54,7 +55,7 @@ export function cleanAttributes(doc) {
   }
 }
 
-// A part of a chapter is as tall as its text, so its styles may not make it as tall as its frame.
+// A chapter's frames are as tall as their text, so its styles may not make it as tall as its frame.
 const PART = '<style>html, body { height: auto !important; min-height: 0 !important; max-height: none !important; } body { margin-block: 0 !important; padding-block: 1rem !important; } html { overflow-y: hidden !important; }</style>';
 
 /**
@@ -89,7 +90,7 @@ export function splitChapter(doc, { after, end }) {
     const page = doc.cloneNode(false).appendChild(doc.documentElement.cloneNode(false));
     page.append(doc.head.cloneNode(true), doc.body.cloneNode(false));
     page.lastElementChild.append(...p.nodes.map((n) => n.cloneNode(true)));
-    if (after.size || end.length) page.firstElementChild.insertAdjacentHTML('beforeend', PART);
+    page.firstElementChild.insertAdjacentHTML('beforeend', PART);
     return { ...p, html: '<!DOCTYPE html>' + page.outerHTML };
   });
 }
@@ -114,7 +115,7 @@ function chapterFrame(html, title) {
  */
 export async function chapterParts(m, chapter, title, points = []) {
   const entry = m.toc.find((c) => c.chapter === chapter);
-  const { bytes } = await verifiedFile(m, entry.path);
+  const [{ bytes }, fonts] = await Promise.all([verifiedFile(m, entry.path), themeFonts()]);
   const doc = new DOMParser().parseFromString(fromUtf8(bytes), 'text/html');
   doc.querySelectorAll('script, iframe, object, embed, form, base, meta[http-equiv], animate, set').forEach((e) => e.remove());
   const dir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : '';
@@ -162,6 +163,7 @@ export async function chapterParts(m, chapter, title, points = []) {
   }).filter((c) => m.files.some((f) => f.path === c.path && f.media_type.startsWith('audio/')));
   doc.head.insertAdjacentHTML('beforeend', '<style>mark[data-note] { background: #ffe27a; color: #1a1f2b; }</style>');
   if (clips.length) doc.head.insertAdjacentHTML('beforeend', READING);
+  if (fonts) { const style = doc.createElement('style'); style.textContent = fonts; doc.head.append(style); }
   const parts = splitChapter(doc, places).map((p) => ({ ...p, frame: chapterFrame(p.html, title) }));
   return {
     parts: parts.map(({ frame, points: at }) => ({ frame, points: at })),
