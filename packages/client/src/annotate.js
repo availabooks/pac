@@ -2,46 +2,37 @@
  * Highlights and notes. The client reaches into the chapter's frames to read what the student selected and to mark it;
  * the frames themselves still run no scripts. Notes stay in this browser (storage.js) and are never sent anywhere.
  */
+import { CONTEXT, locate, tidy } from './anchor.js';
 import { h } from './dom.js';
 import { S } from './strings.js';
 
-const CONTEXT = 32;
+const BLOCK = 'address, article, aside, blockquote, body, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, li, ol, p, pre, section, table, td, th, tr, ul';
 
 /**
- * The chapter's text nodes with their offsets in its whole text, across its frames in order: a chapter split around
- * assessments reads the same as a whole one. Hosts the client adds after links are left out.
+ * The chapter's tidied text (anchor.js) and, for each character, the text node and offset it came from, across its
+ * frames in order: a chapter split around assessments reads the same as a whole one. Hosts the client adds after links
+ * are left out.
  */
 function textModel(frames) {
-  const nodes = [];
-  let text = '';
+  /** @type {{ node: Text, offset: number }[]} */
+  const points = [];
+  let text = '', space = null, block = null;
   for (const { contentDocument: doc } of frames) {
     const walker = doc.createTreeWalker(doc.body, 4 /* text */);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    for (let n = /** @type {Text} */ (walker.nextNode()); n; n = /** @type {Text} */ (walker.nextNode())) {
       if (n.parentElement.closest('[data-added], style')) continue;
-      nodes.push({ node: n, start: text.length });
-      text += n.data;
+      const own = n.parentElement.closest(BLOCK);
+      for (let i = 0; i < n.length; i++) {
+        if (/\s/.test(n.data[i])) { space ??= { node: n, offset: i }; continue; }
+        if (text && (space || own !== block)) { text += ' '; points.push(space ?? { node: n, offset: i }); }
+        block = own;
+        space = null;
+        text += n.data[i];
+        points.push({ node: n, offset: i });
+      }
     }
   }
-  return { text, nodes };
-}
-
-/**
- * Where a note's words are in the text: at its stored place, or else the same words with the most similar surroundings
- * (a newer edition moves them). Null when the words are gone; the note is then listed without a place.
- * @param {string} text @param {{ quote: string, start: number, prefix: string, suffix: string }} note
- */
-export function locate(text, note) {
-  if (!note.quote) return null;
-  if (text.startsWith(note.quote, note.start)) return note.start;
-  const same = (a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return n; };
-  const back = (s) => [...s].reverse().join('');
-  let best = null;
-  for (let at = text.indexOf(note.quote); at !== -1; at = text.indexOf(note.quote, at + 1)) {
-    const end = at + note.quote.length;
-    const score = same(back(note.prefix), back(text.slice(Math.max(0, at - CONTEXT), at))) + same(note.suffix, text.slice(end, end + CONTEXT));
-    if (!best || score > best.score) best = { at, score };
-  }
-  return best?.at ?? null;
+  return { text, points };
 }
 
 /** What is selected in one of the chapter's frames, as a note's place in the whole chapter, or null. */
@@ -50,41 +41,65 @@ function selected(frames, frame) {
   const sel = frame.contentDocument.getSelection();
   if (!sel?.rangeCount || sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
-  const { text, nodes } = textModel(frames);
-  let start = null, end = null;
-  for (const { node, start: at } of nodes) {
-    if (node.ownerDocument !== frame.contentDocument || !range.intersectsNode(node)) continue;
-    const from = node === range.startContainer ? range.startOffset : 0;
-    const to = node === range.endContainer ? range.endOffset : node.length;
-    if (to <= from) continue;
-    start ??= at + from;
-    end = at + to;
-  }
-  if (start === null) return null;
-  while (start < end && /\s/.test(text[start])) start++;
-  while (end > start && /\s/.test(text[end - 1])) end--;
+  const { text, points } = textModel(frames);
+  let start = -1, end = -1, last = null, from = 0, to = 0;
+  points.forEach(({ node, offset }, i) => {
+    if (node !== last) {
+      last = node;
+      const here = node.ownerDocument === frame.contentDocument && range.intersectsNode(node);
+      from = here && node === range.startContainer ? range.startOffset : 0;
+      to = !here ? 0 : node === range.endContainer ? range.endOffset : node.length;
+    }
+    if (offset < from || offset >= to) return;
+    if (start === -1) start = i;
+    end = i + 1;
+  });
+  if (start === -1) return null;
+  while (start < end && text[start] === ' ') start++;
+  while (end > start && text[end - 1] === ' ') end--;
   if (start === end) return null;
   return { quote: text.slice(start, end), start, prefix: text.slice(Math.max(0, start - CONTEXT), start), suffix: text.slice(end, end + CONTEXT) };
 }
 
+/** Where each note was last found, and in what text: looking for words that are gone takes a while. */
+const found = new WeakMap();
+
+/** Marks the notes in the chapter. @returns {Set<string>} the notes whose words have changed since they were made */
 function paint(frames, notes) {
   for (const m of frames.flatMap((f) => [...f.contentDocument.querySelectorAll('mark[data-note]')])) { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); }
+  const { text, points } = textModel(frames);
+  /** @type {Map<Text, { note: any, from: number, to: number }[]>} */
+  const spans = new Map();
+  const changed = new Set();
   for (const note of notes) {
-    const { text, nodes } = textModel(frames);
-    const at = locate(text, note);
-    if (at === null) continue;
-    const end = at + note.quote.length;
-    for (const { node, start } of nodes) {
-      const from = Math.max(at - start, 0), to = Math.min(end - start, node.length);
-      if (to <= from || !node.data.slice(from, to).trim()) continue;
-      const part = from > 0 ? node.splitText(from) : node;
-      if (to - from < part.length) part.splitText(to - from);
-      const mark = node.ownerDocument.createElement('mark');
-      mark.dataset.note = note.id;
-      part.replaceWith(mark);
-      mark.append(part);
+    if (!note.quote) continue;
+    if (found.get(note)?.text !== text) found.set(note, { text, at: locate(text, note) });
+    const { at } = found.get(note);
+    if (!at) continue;
+    note.start = at.start;
+    if (text.slice(at.start, at.end) !== tidy(note.quote).trim()) changed.add(note.id);
+    let span = null, last = null;
+    for (const { node, offset } of points.slice(at.start, at.end)) {
+      if (node !== last) { last = node; span = { note, from: offset, to: 0 }; spans.set(node, [...(spans.get(node) ?? []), span]); }
+      span.to = offset + 1;
     }
   }
+  for (const [node, list] of spans) {
+    const cuts = [...new Set([0, node.length, ...list.flatMap((s) => [s.from, s.to])])].sort((a, b) => a - b);
+    for (let i = cuts.length - 2; i >= 0; i--) { // from the end, so the node keeps its earlier offsets
+      const over = list.filter((s) => s.from <= cuts[i] && s.to >= cuts[i + 1]);
+      const part = cuts[i] > 0 ? node.splitText(cuts[i]) : node;
+      if (!part.data.trim()) continue;
+      for (const { note } of over) { // the newest note's mark is the innermost, so its colour shows
+        const mark = part.ownerDocument.createElement('mark');
+        mark.dataset.note = note.id;
+        if (note.color) mark.dataset.color = note.color;
+        part.replaceWith(mark);
+        mark.append(part);
+      }
+    }
+  }
+  return changed;
 }
 
 /**
@@ -122,14 +137,15 @@ export function annotator(frames, store, reveal) {
   const marks = (id) => frames.flatMap((frame) => [...frame.contentDocument.querySelectorAll(`mark[data-note="${id}"]`)].map((el) => ({ frame, el })));
 
   function render(focusId) {
-    paint(frames, notes);
+    const changed = paint(frames, notes);
+    notes.sort((a, b) => a.start - b.start);
     list.replaceChildren(...(notes.length ? [h('h2', {}, S.notes), h('ul', {}, notes.map((note) => {
       const box = /** @type {HTMLTextAreaElement} */ (h('textarea', { rows: '2', maxlength: '5000', 'aria-label': note.quote ? S.noteOn(note.quote.slice(0, 60)) : S.chapterNote,
         placeholder: S.notePlaceholder, oninput: () => { note.body = box.value; save(); } }));
       box.value = note.body;
       const placed = note.quote && marks(note.id).length > 0;
-      const item = h('li', {}, note.quote ? h('blockquote', {}, note.quote) : h('p', { class: 'muted' }, S.chapterNote),
-        note.quote && !placed && h('p', { class: 'muted' }, S.noteMoved), box,
+      const item = h('li', {}, note.quote ? h('blockquote', { 'data-color': note.color }, note.quote) : h('p', { class: 'muted' }, S.chapterNote),
+        note.quote && !placed && h('p', { class: 'muted' }, S.noteMoved), changed.has(note.id) && h('p', { class: 'muted' }, S.noteChanged), note.set && h('p', { class: 'muted' }, S.fromSet(note.set)), box,
         h('div', { class: 'actions' },
           placed && h('button', { onclick: () => { const [m] = marks(note.id); reveal(m.frame, m.el); } }, S.showInChapter),
           h('button', { onclick: () => { notes = notes.filter((n) => n !== note); render(); save(); status.textContent = S.noteDeleted; } }, S.deleteNote)));
@@ -143,7 +159,7 @@ export function annotator(frames, store, reveal) {
     const place = look() ?? (last && Date.now() - last.at < 3000 ? last.place : null);
     if (!place && !withNote) { status.textContent = S.selectFirst; return; }
     const note = { id: crypto.randomUUID(), quote: '', start: 0, prefix: '', suffix: '', ...place, body: '', created: new Date().toISOString().slice(0, 10) };
-    notes = [...notes, note].sort((a, b) => a.start - b.start);
+    notes = [...notes, note];
     last = null;
     for (const f of frames) f.contentDocument.getSelection()?.removeAllRanges();
     status.textContent = withNote ? '' : S.highlighted;

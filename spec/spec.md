@@ -275,7 +275,32 @@ A client may let students highlight passages and write notes. They belong to the
 - **Never sent.** The client never sends a highlight or note, or the fact that one exists, to the operator, the university, the publisher or a vendor. Making one is not an event.
 - **Kept on the device.** They are stored in the browser, on the operator's course-mode origin. On a shared device they last only until the tab closes, and the client says so. "Remove from this device" deletes them, with a warning first.
 - **Or in the student's hub.** A student who has linked a hub may keep them there, encrypted (see Student hubs). Highlights and notes work without one.
-- **The student can take them.** The client offers them as a file a person can read, made in the browser.
+- **The student can take them.** The client offers them as a file a person can read, made in the browser, and as a notes file (below).
+
+#### Notes file
+
+A notes file lets a student carry their own notes between sites that show the same book: from the publisher's free reader into a course, from a course to the free reader, or from one operator to another. These are copies. Nothing keeps two sites in step.
+
+- **The student does it.** The student saves the file on one site and chooses it on the other. No site suggests a file it has found, sends one to another site, or passes the student along with one.
+- **Made and read in the browser.** Saving or adding a file sends no request to the operator, the publisher or anyone else. Added notes are then kept as any other note is: on the device or in the student's own store. The free reader keeps them in the student's own store, never on the publisher's servers.
+- **No identity.** The file holds the fields below and nothing more: no name, email, account, hub address, device, course, university, operator or note ID, and nothing that says which site made it. The student's own words are copied as they are, so a site says what is in the file before saving it.
+- **Only known fields.** A site reads the fields below and ignores the rest, so a file can't carry a hidden identifier in. It gives each added note a new ID, and keeps no record that a note came from a file or when.
+- **Checked.** A site refuses a file that isn't valid JSON in this format, or is for another book, and adds nothing from it. It skips a note whose fields are not valid and tells the student how many it skipped. Everything in a file is shown as text, never as HTML.
+- **No duplicates, nothing lost.** Adding the same file twice adds nothing the second time: a note with the same words, text and surroundings is skipped. A note whose passage or chapter can't be found is listed without a place, never dropped.
+- **Never required, never paid for.** No course may require or ask for one, and no operator or publisher charges for it or reports its use. Vendors never receive notes.
+
+The file is JSON (schema `notes-file`):
+
+```
+{ format: "pac-notes/1", book_id, edition?,
+  notes: [ { chapter?, quote, prefix, suffix, text, color, set?, created } ] }
+```
+
+- `book_id` is the book's ID in its bundle manifest. A publisher's reader uses the same ID, or maps its own to it. `edition` is for information.
+- `chapter` is the chapter's number in the manifest. A publisher's reader that names chapters another way maps them to these numbers. It is left out when the site can't tell.
+- `quote` is the marked words, and `prefix` and `suffix` up to 32 characters on each side. Each run of whitespace, and each break between paragraphs, is one space. An empty `quote` means a note on the whole chapter.
+- `text` is the student's note, empty for a highlight. `color` is `yellow`, `green`, `blue`, `pink` or `purple`. `set` is the title of the student's note set. `created` is a date (`YYYY-MM-DD`), with no time.
+- A file holds at most 10,000 notes and 10 MB.
 
 ## Profiles and event recording
 
@@ -878,7 +903,7 @@ A content host serves a publisher's files to course mode and does nothing else.
 - Publishers do not offer "take the quiz" buttons, embedded assessments or course features inside their own readers. Graded assessments appear in a book only in an operator's course mode (Assessments in a reading).
 - No shared cookies, analytics, tag managers, CDN logging pipelines or ad pixels between publishers and operators.
 - Publishers receive no per-profile, per-code or per-redemption data from operators; royalty reports are aggregate. A publisher may count new profiles in an operator's public feed only as Paying content publishers allows, and may sign blinded enrollment licenses, which it cannot link to a university, code or student.
-- Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session.
+- Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session. The one thing that may move between them is a notes file the student saves and adds themselves (Notes file), which passes no session, account or identifier. The publisher's site does not say in the file, or record, that it is for a course.
 - Links from a publisher's site to an operator (e.g. "Using this book in a course?") use `rel="noreferrer"` and carry no account data.
 - Reading on the publisher's own site stays possible without an account. Its reader analytics stay coarse and short-lived, with no institutional affiliation collected.
 
@@ -1009,6 +1034,6 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Should publishers be able to suggest points for assessments, or ship assessments in a bundle, as well as instructors placing them?
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from whoever serves the files (at the time the operator, now the content host), but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
-- May a client import a file of notes that the student exported from the publisher's own site? The file would be read only in the browser and pass no session or account, but the rule against linking reader accounts to an operator names "import my notes" features, so it would need clearer wording.
+- Settled December 30, 2026: a client may add a file of notes that the student saved from the publisher's own site, and the other way round. The file is made and read only in the browser and holds nothing that identifies the student or the course (Notes file).
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.

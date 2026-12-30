@@ -20,6 +20,7 @@ import { narrationPlayer } from './narration.js';
 import { chapterBox } from './pages.js';
 import { chapterParts, loadManifest, verifiedFile } from './reader.js';
 import { annotator, notesText } from './annotate.js';
+import { MAX_BYTES, newNotes, readNotesFile, writeNotesFile } from './notes-file.js';
 import { chapterNotes, courses, deviceMode, displayName, forgetEverything, textSize, TEXT_SIZES } from './storage.js';
 import { S } from './strings.js';
 import { CONFIG } from './config.js';
@@ -271,18 +272,57 @@ async function courseView(course) {
     await notesSummary(course, m), operatedBy()));
 }
 
-/** Where the notes are kept, and a way to take them along. Nothing here is sent anywhere: the file is made in the browser. */
-async function notesSummary(course, m) {
-  const rows = await chapterNotes.all(course.lookupId).catch(() => []);
-  if (!rows.length) return null;
-  const download = () => {
-    const text = notesText(m.title ?? m.book_id, rows.map((r) => ({ title: m.toc.find((c) => c.chapter === r.chapter)?.title ?? String(r.chapter), notes: r.notes })));
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-    h('a', { href: url, download: `${m.book_id}-notes.md` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+function saveFile(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Where the notes are kept, and ways to take them along or bring some. Nothing here is sent anywhere: files are made and read in the browser. */
+function notesSummary(course, m) {
+  const status = h('p', { role: 'status', class: 'status' });
+  const box = h('section', { class: 'notes', 'aria-label': S.notes });
+  const known = (n) => m.toc.some((c) => c.chapter === n);
+
+  const add = async (file) => {
+    let said;
+    try {
+      if (file.size > MAX_BYTES) throw Object.assign(new Error('not_notes'), { code: 'not_notes' });
+      const { rows, unreadable } = readNotesFile(await file.text(), course.book);
+      let added = 0, total = 0;
+      for (const [n, incoming] of rows) {
+        const has = await chapterNotes.get(course.lookupId, course.book, n);
+        const fresh = newNotes(has, incoming);
+        if (fresh.length) await chapterNotes.put(course.lookupId, course.book, n, [...has, ...fresh]);
+        added += fresh.length;
+        total += incoming.length;
+      }
+      said = S.notesAdded(added, total - added, unreadable);
+    } catch (e) {
+      said = e.code === 'not_notes' ? S.notNotesFile : e.code === 'other_book' ? S.otherBookNotes : S.notesNotSaved;
+    }
+    await render();
+    status.textContent = said;
   };
-  return [h('h2', {}, S.notes), h('p', { class: 'muted' }, deviceMode.get() === 'shared' ? S.notesWhereShared : S.notesWhere),
-    h('div', { class: 'actions' }, h('button', { onclick: download }, S.downloadNotes))];
+  const picker = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.json,application/json', class: 'visually-hidden', tabindex: '-1', 'aria-hidden': 'true',
+    onchange: async () => { const [file] = picker.files; picker.value = ''; if (file) await add(file); } }));
+  const bring = h('button', { onclick: () => picker.click() }, S.importNotes);
+
+  async function render() {
+    const rows = (await chapterNotes.all(course.lookupId).catch(() => [])).filter((r) => r.book === course.book);
+    const loose = rows.filter((r) => !known(r.chapter));
+    const title = (n) => m.toc.find((c) => c.chapter === n)?.title ?? S.unplacedNotes;
+    const drop = async (r, note) => { await chapterNotes.put(course.lookupId, r.book, r.chapter, r.notes.filter((n) => n !== note)); await render(); status.textContent = S.noteDeleted; bring.focus(); };
+    box.replaceChildren(h('h2', {}, S.notes), ...(rows.length ? [h('p', { class: 'muted' }, deviceMode.get() === 'shared' ? S.notesWhereShared : S.notesWhere)] : []),
+      h('p', { class: 'muted' }, S.notesMove),
+      h('div', { class: 'actions' }, bring,
+        rows.length > 0 && h('button', { onclick: () => saveFile(`${m.book_id}-notes.json`, 'application/json', writeNotesFile(m, rows)) }, S.exportNotes),
+        rows.length > 0 && h('button', { onclick: () => saveFile(`${m.book_id}-notes.md`, 'text/markdown', notesText(m.title ?? m.book_id, rows.map((r) => ({ title: title(r.chapter), notes: r.notes })))) }, S.downloadNotes)),
+      picker, status,
+      ...(loose.length ? [h('h3', {}, S.unplacedNotes), h('ul', {}, loose.flatMap((r) => r.notes.map((note) => h('li', {}, note.quote && h('blockquote', { 'data-color': note.color }, note.quote),
+        note.body && h('p', { class: 'saved-text' }, note.body), h('div', { class: 'actions' }, h('button', { onclick: () => drop(r, note) }, S.deleteNote))))))] : []));
+  }
+  return render().then(() => box);
 }
 
 // ---- 5. Reader

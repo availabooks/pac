@@ -161,7 +161,7 @@ export async function chapterParts(m, chapter, title, points = []) {
     el.id = `passage-${i + 1}`;
     return { el, id: el.id, path: new URL(el.getAttribute('data-audio') ?? '', `https://bundle.invalid/${entry.path}`).pathname.slice(1) };
   }).filter((c) => m.files.some((f) => f.path === c.path && f.media_type.startsWith('audio/')));
-  doc.head.insertAdjacentHTML('beforeend', '<style>mark[data-note] { background: #ffe27a; color: #1a1f2b; }</style>');
+  doc.head.insertAdjacentHTML('beforeend', '<style>mark[data-note] { background: #ffe27a; color: #1a1f2b; } mark[data-color=green] { background: #b9f3cd; } mark[data-color=blue] { background: #c3dcfd; } mark[data-color=pink] { background: #fbcfe5; } mark[data-color=purple] { background: #dcd2fd; }</style>');
   if (clips.length) doc.head.insertAdjacentHTML('beforeend', READING);
   if (fonts) { const style = doc.createElement('style'); style.textContent = fonts; doc.head.append(style); }
   const parts = splitChapter(doc, places).map((p) => ({ ...p, frame: chapterFrame(p.html, title) }));

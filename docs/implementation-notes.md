@@ -155,11 +155,18 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 
 - **Highlights and notes.** Follows the specification's Highlights and notes section. A note keeps the words it marks, their
   offset in the chapter's text and 32 characters on each side, so it can be found again when a new edition moves them. If
-  the words are gone, the note stays in the list without a place. Notes are in their own IndexedDB database (session
+  the words were edited, it goes on the passage between the same surroundings, or on one that keeps at least two thirds
+  of its words, and the list says they changed. If the words are gone, the note stays in the list without a place. Notes are in their own IndexedDB database (session
   storage on a shared device). The client looks at the selection four times a second, because Safari's engine reports no
   selection events from a frame without scripts. Not built: keeping notes in a student hub. Selecting text by keyboard
   depends on the browser's caret browsing; a note on the whole chapter needs no selection. The sandbox change should
   have an outside security review before a certified operator relies on it.
+
+- **Notes file.** Follows the specification's Notes file section (`notes-file.js`, matching in `anchor.js`). Choices made
+  here: a repeated phrase is told apart by the 8 characters on each side, without spaces, because two copies of a book
+  may space their text differently; a note whose text was edited since is a different note, so both are kept; colour and
+  set title don't count. Notes with no known chapter are kept under chapter 0 and listed on the course page. Students
+  can't yet pick a colour in the course client; it keeps the ones a file brings.
 
 - **A publisher's look.** The theme may bring fonts as `@font-face` rules for `/fonts/` files in the client's release. The
   chapter's frames load nothing, so the client fetches the fonts once a visit and gives them to each frame as `data:`
