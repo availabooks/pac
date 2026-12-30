@@ -111,5 +111,5 @@ export function narrationPlayer(clips, load, reveal) {
   return h('div', { class: 'narration', role: 'group', 'aria-label': S.narration, 'aria-live': 'off' }, audio,
     h('button', { 'aria-label': S.previousPassage, title: S.previousPassage, onclick: () => skip(-1) }, '«'), toggle,
     h('button', { 'aria-label': S.nextPassage, title: S.nextPassage, onclick: () => skip(1) }, '»'),
-    h('label', { for: 'speed' }, S.speed), speed, status);
+    h('label', { for: 'speed', class: 'visually-hidden' }, S.speed), speed, status);
 }

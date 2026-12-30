@@ -71,6 +71,7 @@ function header(course, { m, chapter: n, title, tools } = {}) {
         course.completed.includes(c.chapter) && h('span', { class: 'done', role: 'img', 'aria-label': S.done }, ' ✓'))))),
       tools,
       h('ul', { class: 'menu-links' }, h('li', {}, h('a', { href: '/' }, S.yourCourses)), h('li', {}, go(S.settings, () => settings(course)))),
+      course && h('p', { class: 'muted' }, `${S.yourWords}: `, h('span', { class: 'words' }, course.phrase)),
       m && attribution(m), operatedBy())));
   return h('header', { class: 'bar' },
     h('button', { class: 'round', 'aria-label': S.menu, 'aria-haspopup': 'dialog', onclick: () => menu.showModal() }, icon('menu')),
@@ -335,9 +336,9 @@ async function chapter(course, n) {
   const turn = (to, cls, label, name) => to && h('button', { class: `round turn ${cls}`, 'aria-label': label, title: to.title, onclick: () => chapter(course, to.chapter) }, icon(name));
   mount(header(course, { m, chapter: n, title: m.toc[idx].title, tools: sizeControl(box) }), h('main', { class: 'reader' },
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
-    h('div', { class: 'reader-tools' }, annotations.tools,
-      view.clips.length > 0 && narrationPlayer(view.clips, (path) => verifiedFile(m, path), reveal)),
+    h('div', { class: 'reader-tools' }, annotations.tools),
     box,
+    view.clips.length > 0 && narrationPlayer(view.clips, (path) => verifiedFile(m, path), reveal),
     h('div', { class: 'actions' }, markBtn,
       checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck)),
     status, annotations.list, attribution(m),

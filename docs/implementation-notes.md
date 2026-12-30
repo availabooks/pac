@@ -161,6 +161,12 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   depends on the browser's caret browsing; a note on the whole chapter needs no selection. The sandbox change should
   have an outside security review before a certified operator relies on it.
 
+- **A publisher's look.** The theme may bring fonts as `@font-face` rules for `/fonts/` files in the client's release. The
+  chapter's frames load nothing, so the client fetches the fonts once a visit and gives them to each frame as `data:`
+  addresses. That needs `font-src 'self' data:` and `connect-src 'self'` in the client's policy; without them the chapter
+  shows in the reader's own fonts. The conformance suite does not yet check that a client with another name in `product`
+  names its operator.
+
 ## Assessments inside a chapter
 
 - **Once each.** A chapter may hold an assessment only once, and at most 20 in all: a result does not say where in the
@@ -170,8 +176,8 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
   takes the edition and assessments of the link it was opened with.
 - **Points in the catalog.** `chapterPoints` in `@pacport/publisher/points` lists them as a browser would read the page
   (with parse5). They are the IDs in the signed file, though narration later gives passages IDs of their own.
-- **One scroll.** Without assessments a chapter is still one frame that scrolls. With them, each part's frame is as tall as
-  its text inside a box that scrolls. The parts run no scripts and some browsers send no events from them, so the client
+- **One scroll.** The page scrolls, not the chapter: each part's frame is as tall as its text, with or without assessments
+  between the parts. The parts run no scripts and some browsers send no events from them, so the client
   measures them four times a second. CSS counters start again in each part.
 - **Notes.** A note's place counts the text of the whole chapter across its parts, so splitting a chapter, or changing
   where it is split, moves nothing. One highlight can't cross an assessment, because a selection can't.
