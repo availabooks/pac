@@ -202,6 +202,10 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **Size limits.** The relay forwards requests and replies up to 256 KiB. The client draws an inline image up to
   256 KiB and plays a recording up to 1 MiB (once decoded); a bigger image is shown as its alternative text, and a
   bigger recording is left out.
+- **Location on Cloudflare.** A Worker that fetches another Worker while answering a student passes on that student's city,
+  postal code and coordinates in `request.cf`, even with fresh headers and through a Durable Object elsewhere. A relay on
+  Workers must send from something no student's request started, such as a Durable Object's alarm. The dev operator runs
+  on Node, where this does not arise.
 - **No fallback.** If the item API can't be reached, the client says so and does not fall back to the vendor's frame,
   which would show the vendor the student's network address.
 - **Not built yet.** Conformance checks for an item API vendor and for the relay; practice sets, which will reuse the same
