@@ -274,12 +274,12 @@ A client may let students highlight passages and write notes. They belong to the
 
 - **Never sent.** The client never sends a highlight or note, or the fact that one exists, to the operator, the university, the publisher or a vendor. Making one is not an event.
 - **Kept on the device.** They are stored in the browser, on the operator's course-mode origin. On a shared device they last only until the tab closes, and the client says so. "Remove from this device" deletes them, with a warning first.
-- **Or in the student's hub.** A student who has linked a hub may keep them there, encrypted (see Student hubs). Highlights and notes work without one.
+- **Or in the student's hub.** A student who has linked a hub may keep them there, encrypted (see Student hubs). They may also let course mode read their notes from the publisher's free reader there (Notes link). Highlights and notes work without a hub.
 - **The student can take them.** The client offers them as a file a person can read, made in the browser, and as a notes file (below).
 
 #### Notes file
 
-A notes file lets a student carry their own notes between sites that show the same book: from the publisher's free reader into a course, from a course to the free reader, or from one operator to another. These are copies. Nothing keeps two sites in step.
+A notes file lets a student carry their own notes between sites that show the same book: from the publisher's free reader into a course, from a course to the free reader, or from one operator to another. These are copies. Nothing keeps two sites in step. A student with a hub can also let course mode read their free-reader notes directly (Notes link).
 
 - **The student does it.** The student saves the file on one site and chooses it on the other. No site suggests a file it has found, sends one to another site, or passes the student along with one.
 - **Made and read in the browser.** Saving or adding a file sends no request to the operator, the publisher or anyone else. Added notes are then kept as any other note is: on the device or in the student's own store. The free reader keeps them in the student's own store, never on the publisher's servers.
@@ -816,6 +816,39 @@ Course codes are not stored in the hub. Each device still receives the code from
 - **Isolated origin.** Hub calls run in a separate origin under the operator's control (e.g. `hub.<operator-domain>`), loaded in a hidden frame that exchanges messages with the course-mode client. Only that origin's CSP allows `connect-src https://*.workers.dev`, so the main client keeps its strict CSP and cannot send data to arbitrary endpoints.
 - **Client-side encryption.** Everything written to the hub is encrypted in the browser with a hub data key. The client generates this key and wraps it with the student's passkey (WebAuthn PRF extension) or a recovery phrase. The hub, whoever hosts it and Cloudflare hold only ciphertext.
 
+### Notes link
+
+A student with a hub may let course mode show the notes they made in the publisher's free reader, without saving a file each time. It works in one direction: course mode reads, and the publisher never learns that a course exists. It is optional for operators, for publishers and for students. The notes file does the same job by hand and needs no hub.
+
+**How it works.** A publisher's reader keeps its own area in the student's hub. It may offer one collection there, `pac-notes`, for other sites to read. The student gives the operator's hub origin permission to read that one collection, on a switch of its own. The hub client reads it when a chapter opens and passes the notes to the course-mode client, which shows them beside the course's own.
+
+**What is shared.** The collection holds copies of the notes in the fields of a notes file (Notes file), one value for each chapter, and nothing else: no account, note or note set IDs, times or reading history. Its keys are the book ID and chapter number.
+
+**Rules for the hub**
+
+- **Read only, one collection.** The permission covers reading `pac-notes` in one named site's area. Writing to it, and reading anything else there, is refused. The operator's own area stays closed to the publisher.
+- **Off until the student turns it on.** The hub asks separately from the rest of the connection, naming both sites by address. An operator may not make the link a condition of connecting a hub or of anything else. The student can turn it off in the hub, and the next request is refused.
+- **The publisher isn't told.** The hub gives the publisher's reader no sign that another site asked to read its notes, was allowed to or did, including in its capabilities, usage figures, errors and connection list. Only the owner's own dashboard shows it.
+- **The hub doesn't contact the operator.** It makes no request to any operator address, from its servers or from its pages: not for the site's name or permissions file, and not to check that it is up. Such a request can carry the hub's address. The operator's page tells the hub what it asks for in the browser, by `postMessage`, and the hub checks the message's origin.
+
+**Rules for the publisher**
+
+- **The same for every reader.** A reader that offers `pac-notes` keeps it for every reader who has connected a hub with encryption, whether or not they take a course, so its presence says nothing. It never asks whether a reader takes a course.
+- **Open to any site the student allows.** The publisher does not choose, list or learn which operators may read it, and charges no one for it.
+
+**Rules for the operator**
+
+- **Stays in the browser.** Linked notes, the hub address and the fact that a link exists are never sent to the operator, the university, the publisher or a vendor. Using the link is not an event.
+- **Known fields only.** The hub client passes on only the fields of a notes file, checked as a file is. It never passes the hub address, the token or a key to the course-mode client.
+- **Not kept.** Linked notes are held in memory while the chapter is open and are not saved. If the student edits one, the client saves a course copy with a new ID in the course's own notes, and hides the original in the course. The publisher's copy never changes. Course notes go back only in a notes file the student saves.
+- **Never waited for.** If the hub is slow, off or refuses, the chapter opens without linked notes.
+- **Shared devices.** On a shared device the link lasts only until the tab closes. "Remove from this device" removes it.
+- **Part of the release.** The hub client's files are listed in the signed client manifest, so connectors pin them with the rest. Its server keeps no record of requests for them, because only students with a hub load them.
+
+**Keys.** The offered collection is encrypted under a key of its own, derived from the publisher's site key. The hub's page gives the operator's hub origin that key only, in the browser, when the student allows the link. It opens nothing else in the publisher's area, and the publisher's site key can't be worked out from it. This is the one key the client takes from the hub's page. Everything the client writes still uses the hub data key it makes itself (Connection rules).
+
+**Who may host the hub.** A hub's host can see which sites a student has connected, and here that would put the publisher's reader and an operator side by side under one student's name. So the link works only on a self-run hub, or on a managed hub whose host is a separate organization from the operator and the publisher. A managed hub whose host isn't separate does not offer the link. It says so in its settings, and offers the notes file instead.
+
 ### Display rule
 
 Personal data from the hub is rendered only by the operator's page code, outside any vendor iframe. With transport option A, it appears around the vendor frame and never inside it. With option C, the client merges vendor items and personal data in one view. Vendor code never runs in a context that can read hub data.
@@ -903,7 +936,7 @@ A content host serves a publisher's files to course mode and does nothing else.
 - Publishers do not offer "take the quiz" buttons, embedded assessments or course features inside their own readers. Graded assessments appear in a book only in an operator's course mode (Assessments in a reading).
 - No shared cookies, analytics, tag managers, CDN logging pipelines or ad pixels between publishers and operators.
 - Publishers receive no per-profile, per-code or per-redemption data from operators; royalty reports are aggregate. A publisher may count new profiles in an operator's public feed only as Paying content publishers allows, and may sign blinded enrollment licenses, which it cannot link to a university, code or student.
-- Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session. The one thing that may move between them is a notes file the student saves and adds themselves (Notes file), which passes no session, account or identifier. The publisher's site does not say in the file, or record, that it is for a course.
+- Publisher reader accounts are never linked to an operator in any way, including "import my notes" or "continue in course mode" features that pass a session. Two things may pass, both the student's own notes and both started by the student: a notes file (Notes file), and a one-way link through the student's hub that lets course mode read them (Notes link). Neither passes a session, account or identifier. The publisher's site does not say in the file, or record, that it is for a course, and is never told that a link exists.
 - Links from a publisher's site to an operator (e.g. "Using this book in a course?") use `rel="noreferrer"` and carry no account data.
 - Reading on the publisher's own site stays possible without an account. Its reader analytics stay coarse and short-lived, with no institutional affiliation collected.
 
@@ -1035,5 +1068,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Settled December 28, 2026: every certified client plays narration when a book has it, so students who rely on listening don't lose it because of which operator their school chose.
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from whoever serves the files (at the time the operator, now the content host), but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
 - Settled December 30, 2026: a client may add a file of notes that the student saved from the publisher's own site, and the other way round. The file is made and read only in the browser and holds nothing that identifies the student or the course (Notes file).
+
+- Who may host a hub that a student links to course mode for anything other than the notes link? A managed hub's host already sees which operator origins the student approved. The notes link requires a host separate from the operator and the publisher. The same rule may be needed for every managed hub (No shared infrastructure).
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.
