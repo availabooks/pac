@@ -793,7 +793,7 @@ The university connector is the open-source reference implementation of every re
 
 ## Student hubs (optional extension)
 
-A student who runs a UseMyCloud personal hub can link it to course mode. A hub is a Worker and database, with an optional file store. It runs either in the student's own Cloudflare account (a self-run hub) or in UseMyCloud's account as a paid managed hub. Both behave the same to course mode. It holds the student's own copies and preferences. It adds no anonymity and takes no part in delivering or grading assessments. Course mode works fully without one. Operators may support this extension but are not required to.
+A student who runs a UseMyCloud personal hub can link it to course mode. A hub is a Worker and database, with an optional file store. It runs either in the student's own Cloudflare account (a self-run hub) or in UseMyCloud's account as a paid managed hub. Both work the same way, but a managed hub can be linked to course mode only if its host is a separate organization (Who may host a hub). It holds the student's own copies and preferences. It adds no anonymity and takes no part in delivering or grading assessments. Course mode works fully without one. Operators may support this extension but are not required to.
 
 **Relationship to the user-held store specification.** How a site reads and writes a person's store is being defined in a separate, general-purpose open specification that Availabooks starts and later hands to a neutral steward (the User-Held Store Specification, in draft). It stays outside PAC so that PAC stays accountless, a PAC operator need not implement a store, and a store provider need not be PAC-certified. Once it reaches 1.0, this section becomes the PAC profile of it, kept here under PAC's stewardship: the store follows the specification's core with its encryption part required, and PAC adds the rules below (isolated origin, the address never leaving the browser, no pushes, the display rule, and stores staying optional).
 
@@ -815,6 +815,17 @@ Course codes are not stored in the hub. Each device still receives the code from
 - **No directory lookups.** The student types their hub name. The operator never uses the usemycloud.org email directory.
 - **Isolated origin.** Hub calls run in a separate origin under the operator's control (e.g. `hub.<operator-domain>`), loaded in a hidden frame that exchanges messages with the course-mode client. Only that origin's CSP allows `connect-src https://*.workers.dev`, so the main client keeps its strict CSP and cannot send data to arbitrary endpoints.
 - **Client-side encryption.** Everything written to the hub is encrypted in the browser with a hub data key. The client generates this key and wraps it with the student's passkey (WebAuthn PRF extension) or a recovery phrase. The hub, whoever hosts it and Cloudflare hold only ciphertext.
+
+### Who may host a hub
+
+A managed hub's host knows whose hub it is, and can see which sites that student has approved and when they write. If the host were also the operator, or the publisher, one organization could put a student's name beside their courses.
+
+- **Self-run hubs** may always be linked.
+- **Managed hubs** may be linked only when the host is a separate organization from both the operator and the publisher of the course's book. This covers every use of a hub in course mode, not only the notes link.
+- **The check happens in the browser.** A hub's page tells the hub client whether the hub is managed and, if so, who hosts it. The hub client compares that with the organizations named in its signed release that may not host. If the host is one of them, or the hub doesn't say, the hub client does not link it, and tells the student why. Neither the hub's address nor the result is sent to the operator.
+- **It costs the student nothing in the course.** Course mode works fully without a hub, and notes can still be carried in a notes file. The student may go on using the managed hub on sites outside course mode, or move it to their own Cloudflare account and link it then.
+
+*Decided December 31, 2026.*
 
 ### Notes link
 
@@ -847,7 +858,7 @@ A student with a hub may let course mode show the notes they made in the publish
 
 **Keys.** The offered collection is encrypted under a key of its own, derived from the publisher's site key. The hub's page gives the operator's hub origin that key only, in the browser, when the student allows the link. It opens nothing else in the publisher's area, and the publisher's site key can't be worked out from it. This is the one key the client takes from the hub's page. Everything the client writes still uses the hub data key it makes itself (Connection rules).
 
-**Who may host the hub.** A hub's host can see which sites a student has connected, and here that would put the publisher's reader and an operator side by side under one student's name. So the link works only on a self-run hub, or on a managed hub whose host is a separate organization from the operator and the publisher. A managed hub whose host isn't separate does not offer the link. It says so in its settings, and offers the notes file instead.
+**Who may host the hub.** The rule for every linked hub applies (Who may host a hub). It matters most here, because the host would see the publisher's reader and an operator side by side under one student's name. So a managed hub whose host isn't separate also does not offer the link itself. It says so in its settings, and offers the notes file instead.
 
 ### Display rule
 
@@ -869,7 +880,7 @@ No operator may require a hub, for any course or any graded work. This was weigh
 **Why it is still not allowed.**
 
 - **It breaks accountless coursework.** Every student would need a Cloudflare account or a paid UseMyCloud account before doing graded work.
-- **It gives UseMyCloud enrollment data.** A managed hub's host sees which operator a student approved and when they write. With every student on a hub, UseMyCloud would learn who takes which operator's courses, which undermines P7 if the same people run a publisher and UseMyCloud.
+- **It gives UseMyCloud enrollment data.** A managed hub's host sees which operator a student approved and when they write, even when it is a separate organization (Who may host a hub). With every student on a hub, UseMyCloud would learn who takes which operator's courses, which undermines P7 if the same people run a publisher and UseMyCloud.
 - **It ties an open protocol to one company.** A nonprofit-stewarded protocol requiring one company's product raises private-benefit and competition concerns and works against operator portability.
 - **It adds a hidden cost or terms barrier.** Students would accept Cloudflare's terms or pay UseMyCloud on top of a seat. Younger students and school-managed accounts may be unable to do either.
 - **It changes the FERPA analysis.** Once coursework depends on the hub, its host starts to look like a party acting for the operator, not a store the student chose.
@@ -884,7 +895,7 @@ No operator may require a hub, for any course or any graded work. This was weigh
 ### Records and separation
 
 - **Student-held copies.** Copies in a student's hub belong to the student. They are not records maintained by the institution or a party acting for it. The student may keep, export or delete them, and the operator's expiry schedule does not reach them. The client tells students this when they link a hub.
-- **No shared infrastructure.** UseMyCloud and operators share no accounts, logs, analytics or infrastructure, and usemycloud.org receives nothing about course-mode use. A managed hub is the one exception, and only to the extent of what any hub host sees: the operator origins the student approved, and when and how much is written, never the content.
+- **No shared infrastructure.** UseMyCloud and operators share no accounts, logs, analytics or infrastructure, and usemycloud.org receives nothing about course-mode use. A managed hub, whose host must be a separate organization (Who may host a hub), is the one exception, and only to the extent of what any hub host sees: the operator origins the student approved, and when and how much is written, never the content.
 
 ## Content publishers
 
@@ -1069,6 +1080,6 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Settled December 28, 2026: the client fetches narration one passage at a time, not a chapter at once. Fetching it all would hide the pace of listening from whoever serves the files (at the time the operator, now the content host), but the first narrated book averages 26 MB of audio a chapter, a lot on a phone plan, and the logging rules cover most of the risk.
 - Settled December 30, 2026: a client may add a file of notes that the student saved from the publisher's own site, and the other way round. The file is made and read only in the browser and holds nothing that identifies the student or the course (Notes file).
 
-- Who may host a hub that a student links to course mode for anything other than the notes link? A managed hub's host already sees which operator origins the student approved. The notes link requires a host separate from the operator and the publisher. The same rule may be needed for every managed hub (No shared infrastructure).
+- Who may host a hub that a student links to course mode? *Settled December 31, 2026:* the student, or a host that is a separate organization from the operator and the publisher, for every use in course mode (Who may host a hub).
 
 This specification is not legal advice. An education-privacy lawyer should review it before adoption.
